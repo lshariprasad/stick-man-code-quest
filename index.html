@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stick Man Code Quest</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #fff; color: #000; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; -webkit-tap-highlight-color: transparent; }
+header { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 8px 12px; border-bottom: 3px solid #000; }
+h1 { font-size: 17px; margin: 0; }
+header div { display: flex; gap: 6px; }
+button { font: inherit; font-weight: 700; color: #000; background: #fff; border: 2px solid #000; border-radius: 8px; padding: 9px 14px; cursor: pointer; min-height: 44px; }
+button:active:not(:disabled) { transform: translateY(2px); }
+button:focus-visible { outline: 3px solid #000; outline-offset: 2px; }
+button:disabled { opacity: .45; cursor: default; }
+header button { min-height: 34px; padding: 4px 10px; font-size: 13px; }
+button.main { background: #000; color: #fff; }
+#game { max-width: 1160px; margin: 0 auto; padding: 10px; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+#stage { min-width: 0; }
+canvas { display: block; margin: 0 auto; width: min(100%, max(280px, calc((100vh - 140px) * 1.6))); aspect-ratio: 8 / 5; border: 3px solid #000; border-radius: 10px; touch-action: manipulation; }
+#controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0; background: #fff; position: sticky; bottom: 0; z-index: 2; }
+#controls button { flex: 1 1 auto; }
+#controls:empty { display: none; }
+button.hold { user-select: none; -webkit-user-select: none; touch-action: none; min-width: 64px; font-size: 18px; }
+#panel { min-width: 0; }
+.say { font-size: 19px; font-weight: 600; margin: 8px 0 10px; }
+.hint, .lead { margin: 6px 0; }
+.head { display: flex; justify-content: space-between; gap: 10px; font-weight: 700; border-bottom: 2px solid #000; padding-bottom: 4px; }
+.code, .out { border: 2px solid #000; border-radius: 8px; margin: 8px 0; font: 13.5px/1.55 ui-monospace, Menlo, Consolas, monospace; }
+.code { overflow: auto; max-height: 232px; padding: 4px 0; }
+.code div { display: flex; width: max-content; min-width: 100%; padding-right: 10px; }
+.code em { font-style: normal; width: 30px; flex: none; text-align: right; padding-right: 10px; opacity: .55; }
+.code code { white-space: pre; font: inherit; }
+.code .hl { background: #000; color: #fff; }
+.code .hl em { opacity: 1; }
+.out { padding: 6px 10px; }
+.out pre { margin: 2px 0 0; font: inherit; white-space: pre-wrap; }
+.io { margin: 6px 0; }
+.dots { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+.dots i { width: 18px; height: 18px; border: 2px solid #000; border-radius: 50%; }
+.dots i.on { background: #000; }
+.dots span { font-weight: 700; border: 2px solid #000; border-radius: 5px; padding: 0 6px; font-size: 13px; }
+.opts { display: grid; gap: 8px; }
+.opt { text-align: left; }
+.opt:disabled { opacity: .5; }
+.opt.reveal:disabled { opacity: 1; background: #000; color: #fff; }
+.opt.reveal::after { content: "  ✓"; }
+.opt.chosen:disabled { opacity: 1; border-style: dashed; text-decoration: line-through; }
+.why { font-weight: 600; min-height: 1.4em; }
+#game.onmap { max-width: 760px; grid-template-columns: minmax(0, 1fr); }
+#panel h2 { font-size: 18px; margin: 16px 0 8px; border-bottom: 2px solid #000; }
+#panel h3 { margin: 10px 0 4px; font-size: 16px; }
+.levels { display: grid; gap: 8px; }
+.lv { display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; }
+.num { width: 30px; height: 30px; flex: none; border-radius: 50%; background: #000; color: #fff; display: grid; place-items: center; }
+.nm { flex: 1; }
+.stars { letter-spacing: 2px; white-space: nowrap; }
+@media (min-width: 900px), (orientation: landscape) and (min-width: 600px) {
+  #game:not(.onmap) { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; }
+  #game:not(.onmap) #stage { position: sticky; top: 10px; }
+  .code { max-height: 330px; }
+}
+</style>
+</head>
+<body>
+<header><h1 id="title">Stick Man Code Quest</h1><div><button type="button" id="snd">Sound</button><button type="button" id="vce">Voice</button></div></header>
+<main id="game">
+  <div id="stage"><canvas id="cv" role="img" aria-label="Stick figure animation of the current idea"></canvas><div id="controls"></div></div>
+  <div id="panel"></div>
+</main>
+<script>
+/* Level data. s(say, line, outLines, sceneState) */
+const R = String.raw;
+const s = (say, line, out, st) => Object.assign({ say, line: line || 0, out: out || 0 }, st || {});
+const q = (q, a, why) => ({ q, a, why }); /* first option is the correct one */
+const st = (t, scene, p, code, out, steps, extra) => Object.assign({ t, scene, p, code: code || '', output: out || '', steps }, extra || {});
+const lap = (say, line, out, i, test, outs, run) => s(say, line, out, { i, test, outs, run: run !== false });
+
+const LEVELS = [
+/* ================= C++ ================= */
+{ id: 1, lang: 'cpp', name: 'C++ program structure', stations: [
+  st('What is a program?', 'talk', {}, '', '', [
+    s('Hi! I am Stick. A program is a list of instructions. The computer follows them one by one.', 0, 0, { prop: 'computer', label: 'Instructions' }),
+    s('C++ is a programming language. We write the instructions in C++.', 0, 0, { prop: 'computer', label: 'C++' }),
+    s('A compiler is a translator. It turns our C++ into machine language that the computer can run.', 0, 0, { prop: 'sign', lines: ['C++ code', '↓ compiler', '1010 0110'] })]),
+  st('Parts of a C++ program', 'pipe', { stages: ['#include', 'namespace', 'main()', 'statements', 'return 0'] },
+    R`#include <iostream>
+using namespace std;
+int main() {
+    cout << "Hello" << endl;
+    return 0;
+}`, R`Hello`, [
+    s('#include <iostream> brings in the tools for input and output.', 1, 0, { at: 0 }),
+    s('using namespace std lets us write cout instead of std::cout.', 2, 0, { at: 1 }),
+    s('main() is the front door. Every C++ program starts here.', 3, 0, { at: 2 }),
+    s('Statements do the work. cout shows text on the screen. Each statement ends with a semicolon ;', 4, 1, { at: 3 }),
+    s('return 0 says: the program finished successfully.', 5, 1, { at: 4 })]),
+  st('From code to output', 'pipe', { stages: ['Edit', 'Preprocess', 'Compile', 'Link', 'Execute', 'Output'] }, '', '', [
+    s('Edit: we type the source code and save it as a .cpp file.', 0, 0, { at: 0 }),
+    s('Preprocess: lines that start with # are handled first.', 0, 0, { at: 1 }),
+    s('Compile: the code is checked and turned into object code.', 0, 0, { at: 2 }),
+    s('Link: object code is joined with library code to make an executable file.', 0, 0, { at: 3 }),
+    s('Execute: the computer loads the program and runs it.', 0, 0, { at: 4 }),
+    s('Output: we see the result. Remember: E, P, C, L, E, O!', 0, 0, { at: 5 })]),
+  st('Variables are labelled boxes', 'boxes', { names: ['int age', 'float height', 'char grade', 'bool passed'] },
+    R`int age = 18;
+float height = 5.5;
+char grade = 'A';
+bool passed = true;
+cout << age << " " << height << " ";
+cout << grade << " " << passed;`, R`18 5.5 A 1`, [
+    s('int holds a whole number. The box age holds 18.', 1, 0, { cells: ['18', '', '', ''], at: 0 }),
+    s('float holds a decimal number.', 2, 0, { cells: ['18', '5.5', '', ''], at: 1 }),
+    s("char holds one character, written in single quotes.", 3, 0, { cells: ['18', '5.5', "'A'", ''], at: 2 }),
+    s('bool holds true or false.', 4, 0, { cells: ['18', '5.5', "'A'", 'true'], at: 3 }),
+    s('cout prints them. Notice that true prints as 1.', [5, 6], 1, { cells: ['18', '5.5', "'A'", 'true'], at: 3 })]),
+  st('Input and output', 'machine', { name: 'ADD' },
+    R`int a, b;
+cin >> a >> b;
+int sum = a + b;
+cout << "Sum = " << sum;`, R`Sum = 30`, [
+    s('We make two empty boxes, a and b.', 1, 0, { ins: [], res: '' }),
+    s('cin >> reads from the keyboard. The user types 10 and 20.', 2, 0, { ins: ['10', '20'], res: '' }),
+    s('The program adds them and stores 30 in sum.', 3, 0, { ins: ['10', '20'], res: '30' }),
+    s('cout << shows the answer. Arrows: cin >> takes in, cout << sends out.', 4, 1, { ins: ['10', '20'], res: 'Sum = 30' })], { input: '10 20' })],
+  quiz: [
+    q('Where does a C++ program start running?', ['main()', '#include', 'return 0'], 'Execution always begins in main().'),
+    q('Which order is correct?', ['Preprocess → Compile → Link → Execute', 'Compile → Preprocess → Execute → Link', 'Link → Compile → Preprocess → Execute'], 'First preprocess, then compile, then link, then execute.'),
+    q('Which one reads input from the keyboard?', ['cin >> x;', 'cout << x;', 'return x;'], 'cin takes input. cout shows output.')] },
+
+{ id: 2, lang: 'cpp', name: 'Conditions and loops', stations: [
+  st('if ... else: a fork in the road', 'fork', { cond: 'marks >= 50 ?', paths: ['Pass', 'Fail'] },
+    R`int marks = 72;
+if (marks >= 50) {
+    cout << "Pass";
+} else {
+    cout << "Fail";
+}`, R`Pass`, [
+    s('Stick has 72 marks and comes to a fork in the road.', 1, 0, { value: 'marks = 72', path: -1 }),
+    s('The condition asks: is 72 >= 50? Yes, it is true.', 2, 0, { value: 'marks = 72', path: -1 }),
+    s('True: take the if road. The else road is skipped.', 3, 1, { value: 'marks = 72', path: 0 }),
+    s('If marks were 40, the condition would be false and Stick would take the else road.', 5, 1, { value: 'marks = 40', path: 1 })]),
+  st('else-if ladder', 'fork', { cond: 'check marks', paths: ['Grade A  (75+)', 'Grade B  (50+)', 'Fail'] },
+    R`int marks = 68;
+if (marks >= 75)
+    cout << "Grade A";
+else if (marks >= 50)
+    cout << "Grade B";
+else
+    cout << "Fail";`, R`Grade B`, [
+    s('Now there are three roads. Conditions are checked from top to bottom.', 1, 0, { value: 'marks = 68', path: -1 }),
+    s('Is 68 >= 75? No. Go to the next test.', 2, 0, { value: 'marks = 68', path: -1 }),
+    s('Is 68 >= 50? Yes! Take Grade B. The rest is skipped.', [4, 5], 1, { value: 'marks = 68', path: 1 })]),
+  st('for loop: running laps', 'loop', { v: 'i' },
+    R`for (int i = 1; i <= 3; i++) {
+    cout << i << endl;
+}
+cout << "Done";`, R`1
+2
+3
+Done`, [
+    lap('A for loop has three parts: start, test and update. i starts at 1.', 1, 0, '1', '1 <= 3  yes', [], false),
+    lap('Lap 1: the test is true, so Stick prints 1.', 2, 1, '1', '1 <= 3  yes', ['1']),
+    lap('i++ adds 1. Lap 2 prints 2.', 2, 2, '2', '2 <= 3  yes', ['1', '2']),
+    lap('Lap 3 prints 3.', 2, 3, '3', '3 <= 3  yes', ['1', '2', '3']),
+    lap('i becomes 4. The test is false, so the loop stops.', 4, 4, '4', '4 <= 3  NO', ['1', '2', '3', 'Done'], false)]),
+  st('while loop: test first', 'loop', { v: 'n' },
+    R`int n = 3;
+while (n > 0) {
+    cout << n << endl;
+    n--;
+}`, R`3
+2
+1`, [
+    lap('Use while when you do not know the number of laps in advance. n starts at 3.', 1, 0, '3', '3 > 0  yes', [], false),
+    lap('Test, then run: print 3, then n-- makes it 2.', [3, 4], 1, '2', '3 > 0  yes', ['3']),
+    lap('Print 2, then n becomes 1.', [3, 4], 2, '1', '2 > 0  yes', ['3', '2']),
+    lap('Print 1, then n becomes 0.', [3, 4], 3, '0', '1 > 0  yes', ['3', '2', '1']),
+    lap('0 > 0 is false. Stop. If we forget n--, the loop never ends!', 2, 3, '0', '0 > 0  NO', ['3', '2', '1'], false)]),
+  st('do-while: run first, test later', 'loop', { v: 'x' },
+    R`int x = 10;
+do {
+    cout << "Runs once: " << x;
+} while (x < 5);`, R`Runs once: 10`, [
+    lap('x is 10. A do-while runs the body BEFORE testing.', 1, 0, '10', 'not tested yet', [], false),
+    lap('Stick runs one lap and prints.', 3, 1, '10', 'not tested yet', ['Runs once: 10']),
+    lap('Now the test: 10 < 5 is false. Stop. A do-while always runs at least once.', 4, 1, '10', '10 < 5  NO', ['Runs once: 10'], false)])],
+  quiz: [
+    q('How many times does for (i = 1; i <= 3; i++) run?', ['3', '4', '2'], 'i takes the values 1, 2 and 3.'),
+    q('Which loop always runs at least once?', ['do-while', 'while', 'for'], 'do-while tests after running the body.'),
+    q('marks is 50. What does if (marks >= 50) do?', ['Runs the if block', 'Runs the else block', 'Gives an error'], '50 >= 50 is true.')] },
+
+{ id: 3, lang: 'cpp', name: 'Functions, classes and objects', stations: [
+  st('A function is a machine', 'machine', { name: 'add()' },
+    R`int add(int a, int b);        // declare
+int main() {
+    int r = add(10, 20);      // call
+    cout << "Sum = " << r;
+}
+int add(int a, int b) {       // define
+    return a + b;
+}`, R`Sum = 30`, [
+    s('Declaration: it tells the compiler that a machine called add exists.', 1, 0, { ins: [], res: '' }),
+    s('Call: we feed 10 and 20 into the machine. These are the arguments.', 3, 0, { ins: ['10', '20'], res: '' }),
+    s('Definition: inside, the parameters a and b receive the values and are added.', [6, 7], 0, { ins: ['10', '20'], res: '', busy: true }),
+    s('return sends 30 back to the caller.', 7, 0, { ins: ['10', '20'], res: '30' }),
+    s('main prints the result. Write a function once, use it many times!', 4, 1, { ins: ['10', '20'], res: 'Sum = 30' })], { top: true }),
+  st('Class = blueprint, object = real thing', 'blueprint', { cls: 'Student', fields: ['name', 'marks', 'show()'] },
+    R`class Student {
+public:
+    string name;
+    int marks;
+    void show() { cout << name << " " << marks << endl; }
+};
+int main() {
+    Student s1, s2;
+    s1.name = "Rahul";  s1.marks = 85;
+    s2.name = "Priya";  s2.marks = 91;
+    s1.show();
+    s2.show();
+}`, R`Rahul 85
+Priya 91`, [
+    s('A class is a design. It lists data (name, marks) and actions (show). Do not forget }; at the end.', [1, 6], 0, { objs: [] }),
+    s('An object is a real thing made from the design. s1 and s2 are objects.', 8, 0, { objs: [['s1', '?'], ['s2', '?']] }),
+    s('The dot . reaches inside an object. s1 gets Rahul and 85.', 9, 0, { objs: [['s1', 'Rahul 85'], ['s2', '?']] }),
+    s('s2 gets its own values. Each object keeps separate data.', 10, 0, { objs: [['s1', 'Rahul 85'], ['s2', 'Priya 91']] }),
+    s('Calling show() makes each object print itself.', [11, 12], 2, { objs: [['s1', 'Rahul 85'], ['s2', 'Priya 91']] })], { top: true }),
+  st('Four powers of OOP', 'toolbox', { tools: ['Encapsulation', 'Abstraction', 'Inheritance', 'Polymorphism'] }, '', '', [
+    s('Encapsulation: keep data and functions together in one capsule.', 0, 0, { pick: 0, does: 'data + functions together' }),
+    s('Abstraction: show what is needed and hide the inner details, like a TV remote.', 0, 0, { pick: 1, does: 'show only what is needed' }),
+    s('Inheritance: a new class reuses an old class, like a child gets family features.', 0, 0, { pick: 2, does: 'new class reuses old class' }),
+    s('Polymorphism: one name, many behaviours. area() can work for a circle or a square.', 0, 0, { pick: 3, does: 'one name, many forms' })])],
+  quiz: [
+    q('What is an object?', ['A real instance of a class', 'A type of loop', 'A header file'], 'The class is the design; the object is made from it.'),
+    q('In int r = add(10, 20); what are 10 and 20?', ['Arguments', 'Parameters', 'Return types'], 'Values in the call are arguments. Names in the definition are parameters.'),
+    q('Which OOP idea lets a new class reuse an old one?', ['Inheritance', 'Encapsulation', 'Abstraction'], 'Inheritance means reusing an existing class.')] },
+
+{ id: 4, lang: 'cpp', name: 'Arrays and strings', stations: [
+  st('An array: boxes in a row', 'boxes', { names: [], base: 0 },
+    R`int marks[5] = {70, 80, 90, 65, 85};
+cout << marks[0] << endl;
+cout << marks[4] << endl;
+marks[3] = 75;
+cout << marks[3];`, R`70
+85
+75`, [
+    s('An array stores many values of the SAME type under one name.', 1, 0, { cells: ['70', '80', '90', '65', '85'], at: -1 }),
+    s('Counting starts at 0. marks[0] is the first box.', 2, 1, { cells: ['70', '80', '90', '65', '85'], at: 0 }),
+    s('The last box of a size 5 array is marks[4]. marks[5] does not exist!', 3, 2, { cells: ['70', '80', '90', '65', '85'], at: 4 }),
+    s('We can change a box using its index.', 4, 2, { cells: ['70', '80', '90', '75', '85'], at: 3 }),
+    s('Now marks[3] prints 75.', 5, 3, { cells: ['70', '80', '90', '75', '85'], at: 3 })]),
+  st('Loop through the array', 'loop', { v: 'total' },
+    R`int a[3] = {70, 80, 90};
+int total = 0;
+for (int i = 0; i < 3; i++)
+    total += a[i];
+cout << "Total = " << total << endl;
+cout << "Average = " << total / 3.0;`, R`Total = 240
+Average = 80`, [
+    lap('We want the total. Start with total = 0.', 2, 0, '0', 'i = 0', [], false),
+    lap('Add a[0], which is 70.', 4, 0, '70', 'i = 0', ['+70']),
+    lap('Add a[1], which is 80.', 4, 0, '150', 'i = 1', ['+70', '+80']),
+    lap('Add a[2], which is 90.', 4, 0, '240', 'i = 2', ['+70', '+80', '+90']),
+    lap('i is 3, so the loop stops. Average = total divided by 3.0.', [5, 6], 2, '240', 'i = 3  stop', ['Total 240', 'Avg 80'], false)]),
+  st('A string is text', 'boxes', { names: [], base: 0 },
+    R`string s = "Rahul";
+cout << s.length() << endl;
+cout << s[0] << endl;
+cout << s.substr(0, 3) << endl;
+cout << s + " S";`, R`5
+R
+Rah
+Rahul S`, [
+    s('A string stores characters. Each letter has an index, starting at 0.', 1, 0, { cells: ['R', 'a', 'h', 'u', 'l'], at: -1 }),
+    s('length() counts the characters: 5.', 2, 1, { cells: ['R', 'a', 'h', 'u', 'l'], at: 4 }),
+    s('s[0] is the first letter, R.', 3, 2, { cells: ['R', 'a', 'h', 'u', 'l'], at: 0 }),
+    s('substr(0, 3) takes 3 letters starting at position 0.', 4, 3, { cells: ['R', 'a', 'h', 'u', 'l'], hi: [0, 1, 2], at: 2 }),
+    s('+ joins strings together.', 5, 4, { cells: ['R', 'a', 'h', 'u', 'l'], at: -1 }),
+    s("An old C-style string is a char array ending with '\\0', the end marker.", 0, 4, { cells: ['R', 'a', 'h', 'u', 'l', '\\0'], at: 5 })]),
+  st('2D array: a table', 'grid', { cols: ['', '[0]', '[1]', '[2]'], rows: [['[0]', '1', '2', '3'], ['[1]', '4', '5', '6']] },
+    R`int m[2][3] = { {1, 2, 3}, {4, 5, 6} };
+cout << m[0][0] << endl;
+cout << m[1][2];`, R`1
+6`, [
+    s('A 2D array has rows and columns. This one has 2 rows and 3 columns.', 1, 0, {}),
+    s('m[0][0] is row 0, column 0.', 2, 1, { cell: [0, 1] }),
+    s('m[1][2] is row 1, column 2. Say the row first, then the column.', 3, 2, { cell: [1, 3] })])],
+  quiz: [
+    q('int a[5]; What is the last valid index?', ['4', '5', '1'], 'Indexes run from 0 to 4.'),
+    q('string s = "Rahul"; What is s.length()?', ['5', '6', '4'], 'There are five characters.'),
+    q('An array stores values of...', ['the same type', 'any mixed types', 'only text'], 'All array elements have one type.')] },
+
+{ id: 5, lang: 'cpp', name: 'Pointers and files', stations: [
+  st('A pointer keeps an address', 'pointer', {},
+    R`int a = 10;
+int *ptr = &a;
+cout << a << endl;
+cout << *ptr << endl;
+*ptr = 25;
+cout << a;`, R`10
+10
+25`, [
+    s('a is a house that keeps the value 10.', 1, 0, { val: '10', slip: false }),
+    s('&a means "the address of a". ptr is a paper slip that keeps that address.', 2, 0, { val: '10', slip: true }),
+    s('a shows the value in the house.', 3, 1, { val: '10', slip: true, hi: 'house' }),
+    s('*ptr means "go to that address and read the value". It is also 10.', 4, 2, { val: '10', slip: true, go: true }),
+    s('Writing to *ptr changes the value inside the house.', 5, 2, { val: '25', slip: true, go: true }),
+    s('So a is now 25! The real address number is different on every computer.', 6, 3, { val: '25', slip: true, hi: 'house' })]),
+  st('Write to a file', 'file', { name: 'data.txt' },
+    R`ofstream out("data.txt");
+out << "Rahul 85" << endl;
+out << "Priya 91" << endl;
+out.close();`, '', [
+    s('A file keeps data even after the program ends. ofstream opens a file for writing.', 1, 0, { lines: [], open: true, mode: 'write' }),
+    s('<< writes a line into the file.', 2, 0, { lines: ['Rahul 85'], open: true, mode: 'write' }),
+    s('And another line.', 3, 0, { lines: ['Rahul 85', 'Priya 91'], open: true, mode: 'write' }),
+    s('close() saves the file and shuts it.', 4, 0, { lines: ['Rahul 85', 'Priya 91'], open: false, mode: 'closed' })], { pre: '#include <fstream>' }),
+  st('Read it back', 'file', { name: 'data.txt' },
+    R`ofstream out("data.txt");
+out << "Rahul 85\nPriya 91\n";
+out.close();
+ifstream in("data.txt");
+string line;
+while (getline(in, line))
+    cout << line << endl;
+in.close();`, R`Rahul 85
+Priya 91`, [
+    s('First the file is written and closed, as before.', [1, 3], 0, { lines: ['Rahul 85', 'Priya 91'], open: false, mode: 'closed' }),
+    s('ifstream opens the file for reading.', 4, 0, { lines: ['Rahul 85', 'Priya 91'], open: true, mode: 'read' }),
+    s('getline reads one line. Stick reads: Rahul 85.', [6, 7], 1, { lines: ['Rahul 85', 'Priya 91'], open: true, mode: 'read', mark: 0 }),
+    s('The next line: Priya 91. When no lines are left, the loop stops.', [6, 7], 2, { lines: ['Rahul 85', 'Priya 91'], open: true, mode: 'read', mark: 1 }),
+    s('Close the file. Remember: open, use, close. To add without erasing, open with ios::app.', 8, 2, { lines: ['Rahul 85', 'Priya 91'], open: false, mode: 'closed' })], { pre: '#include <fstream>' })],
+  quiz: [
+    q('What does &a give?', ['The address of a', 'The value of a', 'Twice the value of a'], '& is the "address of" operator.'),
+    q('ptr = &a; What does *ptr give?', ['The value of a', 'The address of ptr', 'Always zero'], '* follows the address to read the value.'),
+    q('Which class reads from a file?', ['ifstream', 'ofstream', 'cout'], 'i is for input: ifstream. o is for output: ofstream.')] },
+
+/* ================= R ================= */
+{ id: 6, lang: 'r', name: 'R and RStudio', stations: [
+  st('R and RStudio', 'talk', {}, '', '', [
+    s('R is a language for data and statistics. Think of it as the engine of a car.', 0, 0, { prop: 'car', label: 'R = engine' }),
+    s('RStudio is the workspace you use to drive R easily, like a car dashboard.', 0, 0, { prop: 'computer', label: 'RStudio' }),
+    s('Install R first, and then RStudio.', 0, 0, { prop: 'sign', lines: ['1. Install R', '2. Install RStudio'] })]),
+  st('Four rooms of RStudio', 'grid', { cols: ['Left', 'Right'], rows: [['Source (script)', 'Environment'], ['Console', 'Files / Plots']] }, '', '', [
+    s('Source, top left: write and save your script.', 0, 0, { cell: [0, 0] }),
+    s('Console, bottom left: commands run here and results appear.', 0, 0, { cell: [1, 0] }),
+    s('Environment, top right: see the variables you created.', 0, 0, { cell: [0, 1] }),
+    s('Files and Plots, bottom right: files, graphs, packages and help. This is the usual default layout.', 0, 0, { cell: [1, 1] })]),
+  st('Store values', 'boxes', { names: ['age', 'name', 'pass'] },
+    R`age <- 18
+name <- "Asha"
+pass <- TRUE
+print(class(age))
+print(class(name))
+print(class(pass))`, R`[1] "numeric"
+[1] "character"
+[1] "logical"`, [
+    s('The arrow <- puts a value into a variable.', 1, 0, { cells: ['18', '', ''], at: 0 }),
+    s('Text goes in quotes.', 2, 0, { cells: ['18', '"Asha"', ''], at: 1 }),
+    s('TRUE and FALSE are written in capitals.', 3, 0, { cells: ['18', '"Asha"', 'TRUE'], at: 2 }),
+    s('class() tells the type: 18 is numeric.', 4, 1, { cells: ['18', '"Asha"', 'TRUE'], at: 0 }),
+    s('"Asha" is character and TRUE is logical.', [5, 6], 3, { cells: ['18', '"Asha"', 'TRUE'], at: 1 })]),
+  st('Operators', 'machine', { name: 'R math' },
+    R`a <- 10
+b <- 3
+print(a %% b)
+print(a %/% b)
+print(a ^ b)`, R`[1] 1
+[1] 3
+[1] 1000`, [
+    s('Two numbers: a is 10 and b is 3.', [1, 2], 0, { ins: ['10', '3'], res: '' }),
+    s('%% gives the remainder: 10 divided by 3 leaves 1.', 3, 1, { ins: ['10', '3'], res: '1' }),
+    s('%/% gives the whole number part of the division: 3.', 4, 2, { ins: ['10', '3'], res: '3' }),
+    s('^ is power: 10 to the power 3 is 1000.', 5, 3, { ins: ['10', '3'], res: '1000' })]),
+  st('First script: average', 'machine', { name: 'average' },
+    R`a <- 10
+b <- 20
+c <- 30
+average <- (a + b + c) / 3
+print(average)`, R`[1] 20`, [
+    s('Store three numbers.', [1, 3], 0, { ins: ['10', '20', '30'], res: '' }),
+    s('Add inside brackets FIRST, then divide by 3.', 4, 0, { ins: ['10', '20', '30'], res: '', busy: true }),
+    s('print shows 20. The [1] marks the first item of the output.', 5, 1, { ins: ['10', '20', '30'], res: '20' })])],
+  quiz: [
+    q('Which symbol usually assigns a value in R?', ['<-', '==', '%%'], '<- stores a value. == compares.'),
+    q('What is 10 %% 3?', ['1', '3', '0.1'], '%% gives the remainder.'),
+    q('Which RStudio pane runs commands and shows results?', ['Console', 'Source', 'Files'], 'The Console runs commands.')] },
+
+{ id: 7, lang: 'r', name: 'R data structures', stations: [
+  st('Vector: same kind', 'boxes', { names: [], base: 1 },
+    R`marks <- c(70, 85, 60, 90)
+print(marks[1])
+print(length(marks))
+print(marks + 5)`, R`[1] 70
+[1] 4
+[1] 75 90 65 95`, [
+    s('c() combines values into a vector. All items have the same type.', 1, 0, { cells: ['70', '85', '60', '90'], at: -1 }),
+    s('R counts from 1! marks[1] is the first item.', 2, 1, { cells: ['70', '85', '60', '90'], at: 0 }),
+    s('length() counts the items.', 3, 2, { cells: ['70', '85', '60', '90'], at: 3 }),
+    s('marks + 5 adds 5 to EVERY item at once.', 4, 3, { cells: ['75', '90', '65', '95'], hi: [0, 1, 2, 3], at: -1 })]),
+  st('List: a school bag of mixed things', 'boxes', { names: ['$name', '$age', '$pass'], base: 1 },
+    R`s <- list(name = "Ravi", age = 18, pass = TRUE)
+print(s$name)
+print(s$age)`, R`[1] "Ravi"
+[1] 18`, [
+    s('A list can hold different types together.', 1, 0, { cells: ['"Ravi"', '18', 'TRUE'], at: -1 }),
+    s('Use $ with the name to take an item out.', 2, 1, { cells: ['"Ravi"', '18', 'TRUE'], at: 0 }),
+    s('s$age gives 18.', 3, 2, { cells: ['"Ravi"', '18', 'TRUE'], at: 1 })]),
+  st('Matrix: rows and columns', 'grid', { cols: ['', '[,1]', '[,2]', '[,3]'], rows: [['[1,]', '10', '20', '30'], ['[2,]', '40', '50', '60']] },
+    R`m <- matrix(c(10, 20, 30, 40, 50, 60),
+            nrow = 2, byrow = TRUE)
+print(m[2, 3])
+print(dim(m))`, R`[1] 60
+[1] 2 3`, [
+    s('A matrix is a table of ONE type. byrow = TRUE fills it row by row.', [1, 2], 0, {}),
+    s('m[2, 3] means row 2, column 3: that is 60.', 3, 1, { cell: [1, 3] }),
+    s('dim() gives the size: 2 rows and 3 columns.', 4, 2, {})]),
+  st('Data frame: a class register', 'grid', { cols: ['Name', 'Marks'], rows: [['Asha', '82'], ['Ravi', '45'], ['Priya', '91']] },
+    R`df <- data.frame(Name = c("Asha", "Ravi", "Priya"),
+                 Marks = c(82, 45, 91))
+print(df$Marks)
+print(nrow(df))
+print(df[df$Marks > 50, "Name"])`, R`[1] 82 45 91
+[1] 3
+[1] "Asha"  "Priya"`, [
+    s('A data frame is a table where each column can have its own type.', [1, 2], 0, {}),
+    s('df$Marks picks one column.', 3, 1, { hc: [1] }),
+    s('nrow() counts the rows.', 4, 2, {}),
+    s('We can keep only the rows where marks are above 50.', 5, 3, { hr: [0, 2] })])],
+  quiz: [
+    q('Where does R start counting positions?', ['At 1', 'At 0', 'At -1'], 'R uses 1 for the first position.'),
+    q('Which structure can hold columns of different types?', ['Data frame', 'Matrix', 'Vector'], 'A data frame has types by column.'),
+    q('What does c() do?', ['Combines values into a vector', 'Clears the console', 'Counts rows'], 'c means combine.')] },
+
+{ id: 8, lang: 'r', name: 'Import, export and change data', stations: [
+  st('The data journey', 'pipe', { stages: ['CSV file', 'Import', 'Data frame', 'Filter', 'Sort', 'Select', 'Export'] }, '', '', [
+    s('Our data waits in a file, such as a CSV file.', 0, 0, { at: 0 }),
+    s('Import brings the file INTO R, with read.csv(). For Excel, use read_excel() from the readxl package.', 0, 0, { at: 1 }),
+    s('Now the data is a data frame.', 0, 0, { at: 2 }),
+    s('filter() keeps chosen rows.', 0, 0, { at: 3 }),
+    s('arrange() sorts the rows.', 0, 0, { at: 4 }),
+    s('select() keeps chosen columns.', 0, 0, { at: 5 }),
+    s('Export saves the result from R to a file, with write.csv().', 0, 0, { at: 6 })]),
+  st('Write and read a CSV', 'file', { name: 'marks.csv' },
+    R`df <- data.frame(Name = c("Asha", "Ravi"),
+                 Marks = c(82, 45))
+write.csv(df, "marks.csv", row.names = FALSE)
+data <- read.csv("marks.csv")
+print(data)`, R`  Name Marks
+1 Asha    82
+2 Ravi    45`, [
+    s('Make a small table in R.', [1, 2], 0, { lines: [], open: false, mode: 'closed' }),
+    s('write.csv() exports it. row.names = FALSE leaves out row numbers.', 3, 0, { lines: ['"Name","Marks"', '"Asha",82', '"Ravi",45'], open: true, mode: 'export' }),
+    s('read.csv() imports it again.', 4, 0, { lines: ['"Name","Marks"', '"Asha",82', '"Ravi",45'], open: true, mode: 'import' }),
+    s('The table is back inside R.', 5, 3, { lines: ['"Name","Marks"', '"Asha",82', '"Ravi",45'], open: false, mode: 'closed' })]),
+  st('dplyr: filter, arrange, select', 'grid', { cols: ['Name', 'Marks', 'Dept'], rows: [['Asha', '82', 'Biotech'], ['Ravi', '45', 'CS'], ['Priya', '91', 'Biotech']] },
+    R`library(dplyr)
+data <- data.frame(Name = c("Asha", "Ravi", "Priya"),
+                   Marks = c(82, 45, 91),
+                   Dept = c("Biotech", "CS", "Biotech"))
+x <- filter(data, Marks >= 50)
+x <- arrange(x, desc(Marks))
+print(select(x, Name, Marks))`, R`   Name Marks
+1 Priya    91
+2  Asha    82`, [
+    s('library(dplyr) loads the package. Here is our table.', [1, 4], 0, {}),
+    s('filter keeps rows with marks of 50 or more. Ravi is removed.', 5, 0, { rows: [['Asha', '82', 'Biotech'], ['Priya', '91', 'Biotech']] }),
+    s('arrange with desc sorts from high to low.', 6, 0, { rows: [['Priya', '91', 'Biotech'], ['Asha', '82', 'Biotech']] }),
+    s('select keeps only the Name and Marks columns.', 7, 3, { cols: ['Name', 'Marks'], rows: [['Priya', '91'], ['Asha', '82']] })])],
+  quiz: [
+    q('Which function reads a CSV file?', ['read.csv()', 'write.csv()', 'print()'], 'read brings data in.'),
+    q('In dplyr, which verb keeps chosen ROWS?', ['filter()', 'select()', 'library()'], 'filter is for rows; select is for columns.'),
+    q('What does arrange() do?', ['Sorts the rows', 'Deletes the file', 'Draws a graph'], 'arrange orders the rows.')] },
+
+{ id: 9, lang: 'r', name: 'R conditions, loops, functions', stations: [
+  st('if ... else in R', 'fork', { cond: 'x %% 2 == 0 ?', paths: ['Even', 'Odd'] },
+    R`x <- 7
+if (x %% 2 == 0) {
+  print("Even")
+} else {
+  print("Odd")
+}`, R`[1] "Odd"`, [
+    s('Is 7 even? We test the remainder after dividing by 2.', 1, 0, { value: 'x = 7', path: -1 }),
+    s('7 %% 2 is 1, not 0. The condition is false.', 2, 0, { value: 'x = 7', path: -1 }),
+    s('Take the else road. Keep } else { on ONE line in R.', [4, 5], 1, { value: 'x = 7', path: 1 })]),
+  st('for loop', 'loop', { v: 'i' },
+    R`for (i in 1:3) {
+  print(i * 10)
+}`, R`[1] 10
+[1] 20
+[1] 30`, [
+    lap('1:3 means the numbers 1, 2 and 3.', 1, 0, '-', 'values 1 2 3', [], false),
+    lap('i is 1, so print 10.', 2, 1, '1', '', ['10']),
+    lap('i is 2, so print 20.', 2, 2, '2', '', ['10', '20']),
+    lap('i is 3, so print 30. No values left, so the loop ends.', 2, 3, '3', 'finished', ['10', '20', '30'])]),
+  st('Count values above 30', 'loop', { v: 'count' },
+    R`values <- c(12, 45, 30, 67)
+count <- 0
+for (v in values) {
+  if (v > 30) {
+    count <- count + 1
+  }
+}
+print(count)`, R`[1] 2`, [
+    lap('We check the readings one by one. count starts at 0.', 2, 0, '0', '', [], false),
+    lap('12 > 30? No.', 4, 0, '0', '12 > 30  no', ['12 ✗']),
+    lap('45 > 30? Yes, add one.', 5, 0, '1', '45 > 30  yes', ['12 ✗', '45 ✓']),
+    lap('30 > 30? No. 30 is not greater than 30.', 4, 0, '1', '30 > 30  no', ['12 ✗', '45 ✓', '30 ✗']),
+    lap('67 > 30? Yes, add one.', 5, 0, '2', '67 > 30  yes', ['12 ✗', '45 ✓', '30 ✗', '67 ✓']),
+    lap('The final count is 2.', 8, 1, '2', 'finished', ['12 ✗', '45 ✓', '30 ✗', '67 ✓'], false)]),
+  st('Write a function', 'machine', { name: 'square()' },
+    R`square <- function(n) {
+  return(n * n)
+}
+print(square(6))`, R`[1] 36`, [
+    s('function() makes a new machine. We name it square.', 1, 0, { ins: [], res: '' }),
+    s('We call it with 6.', 4, 0, { ins: ['6'], res: '' }),
+    s('Inside, n times n is returned.', 2, 0, { ins: ['6'], res: '', busy: true }),
+    s('The answer is 36.', 4, 1, { ins: ['6'], res: '36' })])],
+  quiz: [
+    q('What values does 1:3 give?', ['1, 2, 3', '1, 3', '0, 1, 2'], 'The colon includes both ends.'),
+    q('Values 12, 45, 30, 67: how many are above 30?', ['2', '3', '4'], 'Only 45 and 67 are above 30.'),
+    q('Which keyword creates a function in R?', ['function', 'def', 'class'], 'R uses function(). Python uses def.')] },
+
+{ id: 10, lang: 'r', name: 'Statistics and graphs', stations: [
+  st('Mean, median, mode', 'heights', {},
+    R`x <- c(60, 80, 70, 60, 90)
+print(mean(x))
+print(sort(x))
+print(median(x))
+t <- table(x)
+print(names(t)[t == max(t)])`, R`[1] 72
+[1] 60 60 70 80 90
+[1] 70
+[1] "60"`, [
+    s('Five stick friends. Their height shows their score.', 1, 0, { vals: [60, 80, 70, 60, 90] }),
+    s('Mean: add all and divide by the count. 360 / 5 = 72.', 2, 1, { vals: [60, 80, 70, 60, 90], level: 72, label: 'mean 72' }),
+    s('For the median, first line up from short to tall.', 3, 2, { vals: [60, 60, 70, 80, 90] }),
+    s('Median is the middle one: 70.', 4, 3, { vals: [60, 60, 70, 80, 90], hi: [2], label: 'median 70' }),
+    s('Mode is the value that appears most: 60. R has no built-in statistical mode, so we count with table().', [5, 6], 4, { vals: [60, 60, 70, 80, 90], hi: [0, 1], label: 'mode 60' })]),
+  st('Bar chart', 'chart', { kind: 'bar', labels: ['CS', 'Bio', 'Math'], values: [30, 45, 20], title: 'Students per department' },
+    R`students <- c(30, 45, 20)
+barplot(students,
+        names.arg = c("CS", "Bio", "Math"),
+        main = "Students per department")`, '', [
+    s('A bar chart compares separate categories. First bar: CS has 30.', [1, 2], 0, { n: 1 }),
+    s('Biology has 45.', 3, 0, { n: 2 }),
+    s('Maths has 20. Bars have gaps because the categories are separate.', 4, 0, { n: 3 })]),
+  st('Line graph', 'chart', { kind: 'line', labels: ['1', '2', '3', '4'], values: [10, 20, 35, 50], title: 'Growth over days' },
+    R`days <- 1:4
+cells <- c(10, 20, 35, 50)
+plot(days, cells, type = "o",
+     main = "Growth over days")`, '', [
+    s('A line graph shows change over time. Day 1.', [1, 2], 0, { n: 1 }),
+    s('type = "o" draws points joined by lines.', 3, 0, { n: 2 }),
+    s('Day 3.', 3, 0, { n: 3 }),
+    s('Day 4. The line goes up, so the cells are growing.', 4, 0, { n: 4 })]),
+  st('Histogram', 'chart', { kind: 'hist', labels: ['40-50', '50-60', '60-70', '70-80'], values: [1, 3, 4, 2], title: 'Distribution of scores' },
+    R`scores <- c(45, 52, 55, 58, 62, 64, 66, 68, 72, 75)
+h <- hist(scores, breaks = c(40, 50, 60, 70, 80))
+print(h$counts)`, R`[1] 1 3 4 2`, [
+    s('A histogram groups numbers into ranges. One score is between 40 and 50.', [1, 2], 0, { n: 1 }),
+    s('Three scores are between 50 and 60.', 2, 0, { n: 2 }),
+    s('Four scores are between 60 and 70.', 2, 0, { n: 3 }),
+    s('Two are between 70 and 80. The bars touch because the ranges are continuous.', 3, 1, { n: 4 })])],
+  quiz: [
+    q('What is the median of 60, 60, 70, 80, 90?', ['70', '60', '72'], 'The middle value of the sorted list is 70.'),
+    q('Which graph shows the distribution of numbers in ranges?', ['Histogram', 'Line graph', 'Bar chart of names'], 'A histogram uses ranges with touching bars.'),
+    q('What does mode(x) report in R?', ['The storage type', 'The most frequent value', 'The middle value'], 'R mode() gives the storage type, not the statistical mode.')] },
+
+/* ================= Python ================= */
+{ id: 11, lang: 'py', name: 'Python fundamentals', stations: [
+  st('Meet Python', 'talk', {}, '', '', [
+    s('Python is an easy-to-read programming language.', 0, 0, { prop: 'computer', label: 'Python' }),
+    s('The interpreter is a translator. It reads your code and runs it.', 0, 0, { prop: 'sign', lines: ['hello.py', '↓ interpreter', 'Output'] }),
+    s('Indentation (the spaces at the start of a line) shows which lines belong together.', 0, 0, { prop: 'sign', lines: ['if x > 0:', '    print("Yes")'] })]),
+  st('Variables and types', 'boxes', { names: ['age', 'height', 'name', 'ok'] },
+    R`age = 18
+height = 5.5
+name = "Asha"
+ok = True
+print(type(age).__name__, type(height).__name__)
+print(type(name).__name__, type(ok).__name__)`, R`int float
+str bool`, [
+    s('No type word is needed. Just name = value.', 1, 0, { cells: ['18', '', '', ''], at: 0 }),
+    s('A decimal number is a float.', 2, 0, { cells: ['18', '5.5', '', ''], at: 1 }),
+    s('Text in quotes is a str, short for string.', 3, 0, { cells: ['18', '5.5', '"Asha"', ''], at: 2 }),
+    s('True and False are bool values.', 4, 0, { cells: ['18', '5.5', '"Asha"', 'True'], at: 3 }),
+    s('type() tells us the type of each value.', [5, 6], 2, { cells: ['18', '5.5', '"Asha"', 'True'], at: -1 })]),
+  st('Operators', 'machine', { name: 'math' },
+    R`print(10 / 4)
+print(10 // 4)
+print(10 % 4)
+print(2 ** 3)`, R`2.5
+2
+2
+8`, [
+    s('/ gives a decimal answer.', 1, 1, { ins: ['10', '4'], res: '2.5' }),
+    s('// is floor division. It keeps the whole part.', 2, 2, { ins: ['10', '4'], res: '2' }),
+    s('% gives the remainder.', 3, 3, { ins: ['10', '4'], res: '2' }),
+    s('** means power: 2 × 2 × 2 = 8.', 4, 4, { ins: ['2', '3'], res: '8' })]),
+  st('input() gives TEXT', 'machine', { name: 'int()' },
+    R`a = input()
+b = input()
+print(a + b)
+print(int(a) + int(b))`, R`1525
+40`, [
+    s('The user types 15 and 25. input() stores them as text.', [1, 2], 0, { ins: ['"15"', '"25"'], res: '' }),
+    s('+ on text joins it: 1525. That is not addition!', 3, 1, { ins: ['"15"', '"25"'], res: '1525' }),
+    s('int() changes text into a whole number. Now 15 + 25 = 40.', 4, 2, { ins: ['15', '25'], res: '40' })], { input: '15\n25' })],
+  quiz: [
+    q('What type does input() return?', ['str', 'int', 'float'], 'input() always returns text.'),
+    q('What is 10 // 4?', ['2', '2.5', '3'], '// keeps the whole part.'),
+    q('What shows a block in Python?', ['Indentation', 'Curly braces', 'Semicolons'], 'Python uses indentation.')] },
+
+{ id: 12, lang: 'py', name: 'Strings, lists, tuples, dictionaries', stations: [
+  st('String: a bead chain', 'boxes', { names: [], base: 0 },
+    R`s = "Python"
+print(s[0])
+print(s[-1])
+print(s[0:3])
+print(len(s))`, R`P
+n
+Pyt
+6`, [
+    s('A string is text. Each letter has an index starting at 0.', 1, 0, { cells: ['P', 'y', 't', 'h', 'o', 'n'], at: -1 }),
+    s('s[0] is the first letter.', 2, 1, { cells: ['P', 'y', 't', 'h', 'o', 'n'], at: 0 }),
+    s('s[-1] is the last letter.', 3, 2, { cells: ['P', 'y', 't', 'h', 'o', 'n'], at: 5 }),
+    s('A slice 0:3 takes positions 0, 1 and 2. The end is not included.', 4, 3, { cells: ['P', 'y', 't', 'h', 'o', 'n'], hi: [0, 1, 2], at: 2 }),
+    s('len() counts 6 letters. A string cannot be changed.', 5, 4, { cells: ['P', 'y', 't', 'h', 'o', 'n'], at: -1 })]),
+  st('List: a shopping list', 'boxes', { names: [], base: 0 },
+    R`marks = [75, 85, 80]
+marks.append(90)
+print(marks)
+marks[0] = 78
+marks.remove(85)
+print(marks)`, R`[75, 85, 80, 90]
+[78, 80, 90]`, [
+    s('A list uses square brackets and CAN change.', 1, 0, { cells: ['75', '85', '80'], at: -1 }),
+    s('append() adds an item at the end.', 2, 0, { cells: ['75', '85', '80', '90'], at: 3 }),
+    s('Print the list.', 3, 1, { cells: ['75', '85', '80', '90'], at: -1 }),
+    s('We can replace an item.', 4, 1, { cells: ['78', '85', '80', '90'], at: 0 }),
+    s('remove() takes out the value 85.', 5, 1, { cells: ['78', '80', '90'], at: -1 }),
+    s('Here is the new list.', 6, 2, { cells: ['78', '80', '90'], at: -1 })]),
+  st('Tuple: a locked box', 'boxes', { names: [], base: 0 },
+    R`days = ("Mon", "Tue", "Wed")
+print(days[0])
+try:
+    days[0] = "Sun"
+except TypeError:
+    print("Cannot change a tuple")`, R`Mon
+Cannot change a tuple`, [
+    s('A tuple uses round brackets. It is locked.', 1, 0, { cells: ['Mon', 'Tue', 'Wed'], at: -1, locked: true }),
+    s('We can READ items.', 2, 1, { cells: ['Mon', 'Tue', 'Wed'], at: 0, locked: true }),
+    s('Stick tries to change it...', [3, 4], 1, { cells: ['Mon', 'Tue', 'Wed'], at: 0, locked: true }),
+    s('Bonk! A TypeError. We catch it and show a message.', [5, 6], 2, { cells: ['Mon', 'Tue', 'Wed'], at: 0, locked: true, fail: true })]),
+  st('Dictionary: a phone book', 'grid', { cols: ['Key', 'Value'], rows: [['"name"', '"Priya"'], ['"age"', '20']] },
+    R`d = {"name": "Priya", "age": 20}
+print(d["name"])
+d["marks"] = 91
+d["age"] = 21
+print(d)`, R`Priya
+{'name': 'Priya', 'age': 21, 'marks': 91}`, [
+    s('A dictionary stores key and value pairs inside curly brackets.', 1, 0, {}),
+    s('Use the key to find the value.', 2, 1, { hr: [0] }),
+    s('A new key adds a new pair.', 3, 1, { rows: [['"name"', '"Priya"'], ['"age"', '20'], ['"marks"', '91']], hr: [2] }),
+    s('An old key updates the value.', 4, 1, { rows: [['"name"', '"Priya"'], ['"age"', '21'], ['"marks"', '91']], hr: [1] }),
+    s('Print the whole dictionary.', 5, 2, { rows: [['"name"', '"Priya"'], ['"age"', '21'], ['"marks"', '91']] })])],
+  quiz: [
+    q('Which one cannot be changed after creation?', ['Tuple', 'List', 'Dictionary'], 'Tuples are immutable.'),
+    q('s = "Python"; what is s[0:3]?', ['Pyt', 'Pyth', 'yth'], 'The end position is not included.'),
+    q('How do you find a value in a dictionary?', ['By its key', 'By its colour', 'Only by position 0'], 'Dictionaries are looked up by key.')] },
+
+{ id: 13, lang: 'py', name: 'Python conditions and loops', stations: [
+  st('if, elif, else', 'fork', { cond: 'check number', paths: ['Positive', 'Negative', 'Zero'] },
+    R`number = -8
+if number > 0:
+    print("Positive")
+elif number < 0:
+    print("Negative")
+else:
+    print("Zero")`, R`Negative`, [
+    s('Like a traffic light, only one road is chosen. The number is -8.', 1, 0, { value: 'number = -8', path: -1 }),
+    s('Is -8 > 0? No. Do not forget the colon : after each test.', 2, 0, { value: 'number = -8', path: -1 }),
+    s('Is -8 < 0? Yes! Print Negative.', [4, 5], 1, { value: 'number = -8', path: 1 }),
+    s('If the number were 0, both tests would fail and else would run.', [6, 7], 1, { value: 'number = 0', path: 2 })]),
+  st('for with range()', 'loop', { v: 'i' },
+    R`for i in range(1, 4):
+    print("Shirt", i)`, R`Shirt 1
+Shirt 2
+Shirt 3`, [
+    lap('range(1, 4) gives 1, 2, 3. The 4 is not included.', 1, 0, '-', 'values 1 2 3', [], false),
+    lap('Fold shirt 1.', 2, 1, '1', '', ['Shirt 1']),
+    lap('Fold shirt 2.', 2, 2, '2', '', ['Shirt 1', 'Shirt 2']),
+    lap('Fold shirt 3. All done.', 2, 3, '3', 'finished', ['Shirt 1', 'Shirt 2', 'Shirt 3'])]),
+  st('while loop: countdown', 'loop', { v: 'count' },
+    R`count = 3
+while count > 0:
+    print(count)
+    count -= 1
+print("Go!")`, R`3
+2
+1
+Go!`, [
+    lap('count starts at 3.', 1, 0, '3', '3 > 0  True', [], false),
+    lap('Print 3, then subtract 1.', [3, 4], 1, '2', '3 > 0  True', ['3']),
+    lap('Print 2.', [3, 4], 2, '1', '2 > 0  True', ['3', '2']),
+    lap('Print 1.', [3, 4], 3, '0', '1 > 0  True', ['3', '2', '1']),
+    lap('0 > 0 is False. The loop ends and we print Go!', 5, 4, '0', '0 > 0  False', ['3', '2', '1', 'Go!'], false)]),
+  st('Loop + condition', 'loop', { v: 'passed' },
+    R`passed = 0
+for m in [65, 40, 50]:
+    if m >= 50:
+        passed += 1
+print("Passed:", passed)`, R`Passed: 2`, [
+    lap('Count the students who passed. Start at 0.', 1, 0, '0', '', [], false),
+    lap('65 >= 50, so it passes.', [3, 4], 0, '1', '65 >= 50  True', ['65 ✓']),
+    lap('40 fails.', 3, 0, '1', '40 >= 50  False', ['65 ✓', '40 ✗']),
+    lap('50 passes, because >= includes 50.', [3, 4], 0, '2', '50 >= 50  True', ['65 ✓', '40 ✗', '50 ✓']),
+    lap('Two students passed.', 5, 1, '2', 'finished', ['65 ✓', '40 ✗', '50 ✓'], false)])],
+  quiz: [
+    q('What numbers does range(1, 4) give?', ['1, 2, 3', '1, 2, 3, 4', '0, 1, 2, 3'], 'The end value is excluded.'),
+    q('Which keyword means "otherwise, if"?', ['elif', 'elseif', 'then'], 'Python uses elif.'),
+    q('What must come after if x > 0 ?', ['A colon :', 'A semicolon ;', 'A curly brace {'], 'Every Python test line ends with a colon.')] },
+
+{ id: 14, lang: 'py', name: 'Functions, modules, libraries', stations: [
+  st('def makes a function', 'machine', { name: 'greet()' },
+    R`def greet(name, msg="Welcome"):
+    return msg + ", " + name
+
+print(greet("Asha"))
+print(greet("Ravi", "Good morning"))`, R`Welcome, Asha
+Good morning, Ravi`, [
+    s('def creates a function. msg has a default value.', [1, 2], 0, { ins: [], res: '' }),
+    s('Give only the name, and the default is used.', 4, 1, { ins: ['"Asha"'], res: 'Welcome, Asha' }),
+    s('Give both, and your message replaces the default.', 5, 2, { ins: ['"Ravi"', '"Good morning"'], res: 'Good morning, Ravi' })]),
+  st('A module is a toolbox drawer', 'toolbox', { tools: ['sqrt', 'factorial', 'floor'] },
+    R`import math
+print(math.sqrt(49))
+print(math.factorial(5))
+print(math.floor(4.8))`, R`7.0
+120
+4`, [
+    s('A module is a .py file of ready tools. import math opens it.', 1, 0, { pick: -1, does: 'import math' }),
+    s('sqrt finds the square root.', 2, 1, { pick: 0, does: 'sqrt(49) → 7.0' }),
+    s('factorial(5) is 5 × 4 × 3 × 2 × 1.', 3, 2, { pick: 1, does: 'factorial(5) → 120' }),
+    s('floor rounds down. Never name your own file math.py!', 4, 3, { pick: 2, does: 'floor(4.8) → 4' })]),
+  st('Three ways to import', 'pipe', { stages: ['import math', 'from math import pi', 'import math as m'] },
+    R`import math
+from math import pi
+import math as m
+print(math.sqrt(16))
+print(round(pi, 2))
+print(m.ceil(4.2))`, R`4.0
+3.14
+5`, [
+    s('import math: use math.name.', [1, 4], 1, { at: 0 }),
+    s('from math import pi: use pi directly.', [2, 5], 2, { at: 1 }),
+    s('import math as m: m is a short alias.', [3, 6], 3, { at: 2 })]),
+  st('Famous libraries', 'toolbox', { tools: ['NumPy', 'Pandas', 'Matplotlib', 'Biopython'] }, '', '', [
+    s('A library is a collection of modules. NumPy works with numbers and arrays.', 0, 0, { pick: 0, does: 'numbers and arrays' }),
+    s('Pandas works with tables of data.', 0, 0, { pick: 1, does: 'data tables' }),
+    s('Matplotlib draws graphs.', 0, 0, { pick: 2, does: 'graphs' }),
+    s('Biopython works with DNA and protein sequences. Install libraries once with pip.', 0, 0, { pick: 3, does: 'DNA and proteins' })])],
+  quiz: [
+    q('Which keyword defines a Python function?', ['def', 'function', 'func'], 'Python uses def.'),
+    q('Which library is mainly for tables of data?', ['Pandas', 'Matplotlib', 'math'], 'Pandas provides data frames.'),
+    q('What is a module?', ['A Python file with reusable code', 'A type of loop', 'An error message'], 'A module is a .py file.')] },
+
+{ id: 15, lang: 'py', name: 'Files and exceptions', stations: [
+  st('Write, append, read', 'file', { name: 'marks.txt' },
+    R`with open("marks.txt", "w") as f:
+    f.write("Asha 82\n")
+with open("marks.txt", "a") as f:
+    f.write("Ravi 45\n")
+with open("marks.txt", "r") as f:
+    print(f.read(), end="")`, R`Asha 82
+Ravi 45`, [
+    s('Mode "w" writes. Careful: it erases old content.', 1, 0, { lines: [], open: true, mode: 'w' }),
+    s('write() stores a line.', 2, 0, { lines: ['Asha 82'], open: true, mode: 'w' }),
+    s('Mode "a" appends: it adds at the end and keeps the old lines.', [3, 4], 0, { lines: ['Asha 82', 'Ravi 45'], open: true, mode: 'a' }),
+    s('Mode "r" reads.', [5, 6], 2, { lines: ['Asha 82', 'Ravi 45'], open: true, mode: 'r' }),
+    s('"with" closes the file automatically.', 5, 2, { lines: ['Asha 82', 'Ravi 45'], open: false, mode: 'closed' })]),
+  st('try / except: the safety net', 'net', {},
+    R`try:
+    result = 100 / 0
+except ZeroDivisionError:
+    print("Cannot divide by zero")
+else:
+    print(result)
+finally:
+    print("Finished")`, R`Cannot divide by zero
+Finished`, [
+    s('An exception is an error while the program runs. try is the walk on the rope.', [1, 2], 0, { block: 'try' }),
+    s('Dividing by zero: Stick slips!', 2, 0, { block: 'fall' }),
+    s('except is the net that catches the error.', [3, 4], 1, { block: 'except' }),
+    s('else runs only when there is NO error, so it is skipped here.', [5, 6], 1, { block: 'except', skip: 'else skipped' }),
+    s('finally ALWAYS runs.', [7, 8], 2, { block: 'finally' })]),
+  st('Skip bad data safely', 'loop', { v: 'total' },
+    R`total = 0
+for text in ["82", "45", "abc", "91"]:
+    try:
+        total += int(text)
+    except ValueError:
+        print("Skipped:", text)
+print("Total =", total)`, R`Skipped: abc
+Total = 218`, [
+    lap('We add numbers that arrive as text.', 1, 0, '0', '', [], false),
+    lap('"82" becomes 82.', 4, 0, '82', 'ok', ['82 ✓']),
+    lap('"45" is added.', 4, 0, '127', 'ok', ['82 ✓', '45 ✓']),
+    lap('"abc" is not a number: ValueError. We skip it.', [5, 6], 1, '127', 'ValueError!', ['82 ✓', '45 ✓', 'abc ✗']),
+    lap('"91" is added.', 4, 1, '218', 'ok', ['82 ✓', '45 ✓', 'abc ✗', '91 ✓']),
+    lap('The program did not crash. Total = 218.', 7, 2, '218', 'finished', ['82 ✓', '45 ✓', 'abc ✗', '91 ✓'], false)]),
+  st('Common errors', 'toolbox', { tools: ['ValueError', 'ZeroDivision', 'FileNotFound', 'KeyError'] }, '', '', [
+    s('ValueError: a wrong value, such as int("abc").', 0, 0, { pick: 0, does: 'int("abc")' }),
+    s('ZeroDivisionError: dividing by zero.', 0, 0, { pick: 1, does: '10 / 0' }),
+    s('FileNotFoundError: the file to read is missing.', 0, 0, { pick: 2, does: 'open a missing file' }),
+    s('KeyError: the dictionary key does not exist.', 0, 0, { pick: 3, does: 'd["missing"]' })])],
+  quiz: [
+    q('Which file mode adds data without erasing?', ['a', 'w', 'r'], 'a means append.'),
+    q('Which block always runs?', ['finally', 'except', 'else'], 'finally runs with or without an error.'),
+    q('int("abc") raises which error?', ['ValueError', 'KeyError', 'IndexError'], 'The value cannot be converted.')] }
+];
+
+const BOSS = [
+  q('What is 10 % 3 in C++?', ['1', '3', '0'], '% gives the remainder.'),
+  q('Which stage comes right after compiling?', ['Linking', 'Editing', 'Preprocessing'], 'Edit, preprocess, compile, link, execute.'),
+  q('Which C++ loop tests the condition last?', ['do-while', 'while', 'for'], 'do-while runs, then tests.'),
+  q('In C++, what does &a give?', ['The address of a', 'The value of a', 'a added to a'], '& gives the address.'),
+  q('Which R structure holds mixed column types in a table?', ['Data frame', 'Matrix', 'Vector'], 'Data frames have types by column.'),
+  q('Which graph shows distribution in ranges?', ['Histogram', 'Line graph', 'Pie of names'], 'Histograms group values into ranges.'),
+  q('What type does Python input() return?', ['str', 'int', 'bool'], 'input() returns text.'),
+  q('Can a Python tuple be changed?', ['No', 'Yes', 'Only on Mondays'], 'Tuples are immutable.'),
+  q('What numbers are in range(1, 4)?', ['1, 2, 3', '1, 2, 3, 4', '4 only'], 'The end is excluded.'),
+  q('Which block runs with or without an error?', ['finally', 'except', 'try again'], 'finally always runs.'),
+  q('R is to RStudio as engine is to...', ['dashboard', 'wheel', 'road'], 'RStudio is the workspace around R.'),
+  q('A class is a design. What is made from it?', ['An object', 'A loop', 'A pointer only'], 'Objects are instances of a class.')
+];
+if (typeof module !== 'undefined') module.exports = { LEVELS, BOSS };
+
+</script>
+<script>
+/* Stick Man Code Quest - engine. Logical canvas 480 x 300, black and white only. */
+const W = 480, H = 300, GY = 250;
+const cv = document.getElementById('cv'), g = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+if (!g.roundRect) g.roundRect = function (x, y, w, h) { this.rect(x, y, w, h); };
+const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+const MONO = 'ui-monospace, Menlo, Consolas, "Liberation Mono", monospace';
+
+/* ---------- saved progress (per browser) ---------- */
+let save = { stars: {}, boss: false, sound: true, voice: false };
+try { Object.assign(save, JSON.parse(localStorage.getItem('stickquest1') || '{}')); } catch (e) {}
+const persist = () => { try { localStorage.setItem('stickquest1', JSON.stringify(save)); } catch (e) {} };
+
+/* ---------- sound and voice ---------- */
+let ac;
+function beep(f, d = .09, type = 'square', delay = 0) {
+  if (!save.sound) return;
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const o = ac.createOscillator(), v = ac.createGain(), t = ac.currentTime + delay;
+    o.type = type; o.frequency.value = f; v.gain.setValueAtTime(.05, t); v.gain.exponentialRampToValueAtTime(.001, t + d);
+    o.connect(v); v.connect(ac.destination); o.start(t); o.stop(t + d + .02);
+  } catch (e) {}
+}
+const sfx = { jump: () => beep(420, .12), coin: () => { beep(880, .07); beep(1320, .09, 'square', .06); }, ok: () => { beep(520); beep(660, .09, 'square', .09); beep(880, .15, 'square', .18); }, no: () => beep(140, .3, 'sawtooth'), step: () => beep(300, .04, 'triangle') };
+function speak(text) {
+  try { speechSynthesis.cancel(); if (!save.voice || !text) return; const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = .92; speechSynthesis.speak(u); } catch (e) {}
+}
+
+/* ---------- drawing helpers ---------- */
+function ln(...p) { g.beginPath(); g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.stroke(); }
+function rr(x, y, w, h, r = 6, fill = '#fff', lw = 2) { g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = fill; g.fill(); g.lineWidth = lw; g.strokeStyle = '#000'; g.stroke(); }
+function circ(x, y, r, fill = '#fff', lw = 2) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = fill; g.fill(); g.lineWidth = lw; g.strokeStyle = '#000'; g.stroke(); }
+function tx(s, x, y, size = 15, o = {}) {
+  s = String(s); const fam = o.mono ? MONO : FONT; let z = size;
+  g.font = `${o.bold ? 'bold ' : ''}${z}px ${fam}`;
+  while (o.max && z > 8 && g.measureText(s).width > o.max) { z -= .5; g.font = `${o.bold ? 'bold ' : ''}${z}px ${fam}`; }
+  g.fillStyle = o.color || '#000'; g.textAlign = o.align || 'center'; g.textBaseline = 'middle'; g.fillText(s, x, y);
+}
+function arrow(x1, y1, x2, y2) { g.strokeStyle = '#000'; g.lineWidth = 2; ln(x1, y1, x2, y2); const a = Math.atan2(y2 - y1, x2 - x1); g.beginPath(); g.moveTo(x2, y2); g.lineTo(x2 - 9 * Math.cos(a - .45), y2 - 9 * Math.sin(a - .45)); g.lineTo(x2 - 9 * Math.cos(a + .45), y2 - 9 * Math.sin(a + .45)); g.closePath(); g.fillStyle = '#000'; g.fill(); }
+const lerp = (a, b, p) => a + (b - a) * p;
+const ease = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+
+/* stick man: (x, y) = point between the feet. h = height */
+function stick(x, y, o = {}) {
+  const h = o.h || 60, u = h / 60, t = o.t || 0, pose = o.pose || 'stand', d = o.dir || 1;
+  g.save(); g.translate(x, y); if (pose === 'fall') { g.translate(0, -12 * u); g.rotate(o.rot === undefined ? -1.3 : o.rot); }
+  g.scale(d, 1); g.strokeStyle = '#000'; g.lineWidth = Math.max(1.6, 3 * u); g.lineCap = 'round'; g.lineJoin = 'round';
+  const bob = pose === 'walk' ? Math.abs(Math.sin(t * 10)) * 2 * u : pose === 'stand' ? Math.sin(t * 3) * .8 * u : 0;
+  const hip = -22 * u - bob, neck = -43 * u - bob, headY = -51 * u - bob, sh = neck + 4 * u;
+  let legs = [[-5, -11, -9, 0], [5, -11, 9, 0]], arms = [[-7, 8, -11, 17], [7, 8, 11, 17]];
+  if (pose === 'walk') { const a = Math.sin(t * 10); legs = [[a * 8, -11, a * 14, -Math.max(0, -a) * 5], [-a * 8, -11, -a * 14, -Math.max(0, a) * 5]]; arms = [[-a * 8, 8, -a * 13, 14], [a * 8, 8, a * 13, 14]]; }
+  if (pose === 'jump') { legs = [[-9, -14, -6, -5], [10, -14, 14, -6]]; arms = [[-10, -3, -15, -13], [10, -3, 15, -13]]; }
+  if (pose === 'cheer') { const a = Math.sin(t * 8) * 2; arms = [[-11, -2, -14 - a, -15], [11, -2, 14 + a, -15]]; }
+  if (pose === 'point') arms = [[-7, 8, -9, 17], [10, 2, 21, -3]];
+  if (pose === 'carry') arms = [[9, 7, 17, 3], [10, 5, 19, 1]];
+  if (pose === 'fall') { legs = [[-12, -10, -18, -2], [12, -10, 18, -2]]; arms = [[-12, -2, -18, -10], [12, -2, 18, -10]]; }
+  legs.forEach(l => ln(0, hip, l[0] * u, l[1] * u - bob * .5, l[2] * u, l[3] * u));
+  ln(0, hip, 0, neck);
+  arms.forEach(a => ln(0, sh, a[0] * u, sh + a[1] * u, a[2] * u, sh + a[3] * u));
+  circ(0, headY, 8.5 * u, '#fff', Math.max(1.6, 3 * u));
+  g.fillStyle = '#000'; [-.5, 4].forEach(ex => { g.beginPath(); g.arc(ex * u, headY - 2 * u, 1.3 * u, 0, 7); g.fill(); });
+  g.lineWidth = Math.max(1, 1.6 * u); g.beginPath();
+  const f = o.face || 'happy';
+  if (f === 'happy') g.arc(2 * u, headY + 1 * u, 3.5 * u, .2, 2.9); else if (f === 'sad') g.arc(2 * u, headY + 6 * u, 3.5 * u, 3.5, 5.9); else g.arc(2 * u, headY + 3.5 * u, 2 * u, 0, 7);
+  g.stroke();
+  if (o.crown) { g.lineWidth = 2; ln(-8 * u, headY - 8 * u, -8 * u, headY - 17 * u, -3 * u, headY - 12 * u, 0, headY - 19 * u, 3 * u, headY - 12 * u, 8 * u, headY - 17 * u, 8 * u, headY - 8 * u); }
+  g.restore();
+}
+const ground = (y = GY) => { g.strokeStyle = '#000'; g.lineWidth = 2; ln(0, y, W, y); for (let x = 8; x < W; x += 26) ln(x, y + 9, x + 8, y + 3); };
+
+/* ---------- scene renderers: (station, step, prevStep, progress, time) ---------- */
+const SCENES = {
+  talk(S, c, prev, p, t) {
+    ground(); stick(80, GY, { h: 105, pose: 'point', t });
+    if (c.prop === 'computer') { rr(215, 70, 200, 130, 8); rr(227, 82, 176, 106, 2, '#fff', 1); tx(c.label, 315, 135, 24, { bold: true, max: 164 }); rr(295, 200, 40, 32, 0); rr(255, 232, 120, 12, 3); }
+    if (c.prop === 'car') { const x = 210 + Math.sin(t * 2) * 6; g.lineWidth = 3; g.beginPath(); g.moveTo(x, 215); g.lineTo(x, 175); g.lineTo(x + 50, 170); g.lineTo(x + 85, 125); g.lineTo(x + 165, 125); g.lineTo(x + 195, 170); g.lineTo(x + 225, 178); g.lineTo(x + 225, 215); g.closePath(); g.strokeStyle = '#000'; g.stroke(); circ(x + 55, 222, 24, '#fff', 4); circ(x + 175, 222, 24, '#fff', 4); rr(x + 68, 165, 100, 34, 4); tx(c.label, x + 118, 182, 17, { bold: true, max: 92 }); }
+    if (c.prop === 'sign') { rr(200, 65, 240, 145, 6); g.lineWidth = 4; ln(320, 210, 320, GY); c.lines.forEach((l, i) => tx(l, 320, 138 + (i - (c.lines.length - 1) / 2) * 34, 21, { mono: true, bold: true, max: 224 })); }
+  },
+  pipe(S, c, prev, p, t) {
+    const st = S.p.stages, n = st.length, per = n > 4 ? Math.ceil(n / 2) : n;
+    const pos = i => { const row = Math.floor(i / per), col = i % per, cw = (W - 20) / per; return { x: 10 + cw * (row % 2 ? per - 1 - col : col) + cw / 2, y: n > per ? 112 + row * 140 : 190, w: cw - 14 }; };
+    st.forEach((name, i) => { const a = pos(i); rr(a.x - a.w / 2, a.y, a.w, 40, 6, '#fff', i === c.at ? 5 : 1.5); tx(name, a.x, a.y + 20, 15, { bold: i === c.at, max: a.w - 8 });
+      if (i < n - 1) { const b = pos(i + 1); if (b.y === a.y) { const d = b.x > a.x ? 1 : -1; arrow(a.x + d * (a.w / 2 + 1), a.y + 20, b.x - d * (b.w / 2 + 1), b.y + 20); } else arrow(a.x + a.w / 2 - 10, a.y + 42, b.x + b.w / 2 - 10, b.y - 3); } });
+    const to = pos(c.at), fr = pos(prev && prev.at !== undefined ? prev.at : c.at), e = ease(p), x = lerp(fr.x, to.x, e), y = lerp(fr.y, to.y, e) - Math.sin(e * Math.PI) * 22;
+    stick(x - 6, y - 2, { h: 62, pose: p < 1 ? 'jump' : 'carry', t }); rr(x + 8, y - 40, 20, 18, 2); tx(c.at + 1, x + 18, y - 31, 12, { bold: true });
+  },
+  fork(S, c, prev, p, t) {
+    const paths = S.p.paths, n = paths.length, jx = 190, jy = 165, ys = n === 2 ? [90, 240] : [75, 165, 255];
+    g.strokeStyle = '#000'; g.lineWidth = 2; ln(0, jy, jx, jy);
+    ys.forEach((y, i) => { g.lineWidth = c.path === i ? 5 : 1.5; g.setLineDash(c.path >= 0 && c.path !== i ? [6, 6] : []); ln(jx, jy, 270, y, 355, y); g.setLineDash([]); rr(355, y - 22, 118, 36, 5, '#fff', c.path === i ? 4 : 1.5); tx(paths[i], 414, y - 4, 15, { bold: c.path === i, max: 108 }); });
+    rr(12, 14, 175, 34, 5); tx(c.value, 99, 31, 17, { mono: true, bold: true, max: 163 });
+    rr(12, jy + 14, 162, 34, 17, '#000'); tx(S.p.cond, 93, jy + 31, 14, { color: '#fff', bold: true, max: 148 });
+    if (c.path < 0) { stick(jx - 30, jy, { h: 66, t, face: 'o' }); tx('?', jx - 28, jy - 84 + Math.sin(t * 4) * 3, 28, { bold: true }); }
+    else { const e = ease(p); let x, y; if (e < .6) { const k = e / .6; x = lerp(jx - 30, 275, k); y = lerp(jy, ys[c.path], Math.max(0, (k - .25) / .75)); } else { x = lerp(275, 320, (e - .6) / .4); y = ys[c.path]; } stick(x, y, { h: 58, pose: p < 1 ? 'walk' : 'cheer', t }); }
+  },
+  loop(S, c, prev, p, t) {
+    const cx = 160, cy = 175, rx = 112, ry = 68;
+    g.strokeStyle = '#000'; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, 7); g.stroke(); arrow(cx - 8, cy - ry, cx + 12, cy - ry); arrow(cx + 8, cy + ry, cx - 12, cy + ry);
+    rr(cx - 62, cy - 52, 124, 54, 8); tx(S.p.v, cx, cy - 40, 14, { mono: true }); tx(c.i, cx, cy - 16, 28, { bold: true, mono: true, max: 112 });
+    rr(cx - 95, 14, 190, 34, 17, '#000'); tx(c.test || 'loop', cx, 31, 15, { color: '#fff', bold: true, max: 175 });
+    const running = c.run && p < 1, a = Math.PI / 2 + (c.run ? ease(p) * Math.PI * 2 : 0), x = cx + rx * Math.cos(a), y = cy + ry * Math.sin(a);
+    stick(x, y + 2, { h: 46, pose: running ? 'walk' : /NO|False|stop|finished/.test(c.test) ? 'cheer' : 'stand', dir: Math.sin(a) > 0 ? -1 : 1, t });
+    rr(318, 14, 150, 272, 6); tx('Printed / seen', 393, 31, 14, { bold: true }); g.lineWidth = 1; ln(318, 46, 468, 46);
+    c.outs.forEach((o, i) => { const fresh = i === c.outs.length - 1 && p < .7; if (!fresh) tx(o, 393, 66 + i * 29, 17, { mono: true, max: 138 }); });
+  },
+  boxes(S, c, prev, p, t) {
+    const n = c.cells.length, w = Math.min(86, (W - 24) / n), x0 = (W - w * n) / 2, y = 175, base = S.p.base;
+    const cx = i => x0 + w * i + w / 2;
+    c.cells.forEach((v, i) => { const hot = c.at === i || (c.hi && c.hi.includes(i)); rr(x0 + w * i + 3, y, w - 6, 52, 4, '#fff', hot ? 5 : 1.5); tx(v, cx(i), y + 26, 20, { mono: true, bold: hot, max: w - 12 });
+      const nm = S.p.names && S.p.names[i]; tx(nm || (base !== undefined ? `[${i + base}]` : ''), cx(i), y + 68, 14, { mono: true, max: w - 2 }); });
+    if (c.locked) { const lx = W / 2; g.lineWidth = 4; g.strokeStyle = '#000'; g.beginPath(); g.arc(lx, 266, 10, Math.PI, 0); g.stroke(); rr(lx - 17, 266, 34, 24, 3, '#000'); tx('locked', lx + 52, 280, 14, { bold: true }); }
+    const at = c.at, pa = prev && prev.at !== undefined ? prev.at : -1;
+    const tox = at >= 0 ? cx(at) : 36, toy = at >= 0 ? y - 2 : 120, frx = pa >= 0 ? cx(pa) : 36, fry = pa >= 0 ? y - 2 : 120, e = ease(p);
+    const x = lerp(frx, tox, e), yy = lerp(fry, toy, e) - Math.sin(e * Math.PI) * 40;
+    if (c.fail) { stick(x, yy - 6, { h: 66, pose: 'fall', face: 'sad', t, rot: -.7 }); tx('BONK!', x + 78, 100, 26, { bold: true }); }
+    else stick(x, yy, { h: 66, pose: p < 1 && tox !== frx ? 'jump' : at >= 0 ? 'stand' : 'point', t });
+    if (at < 0) { g.lineWidth = 2; ln(14, 122, 62, 122); }
+  },
+  machine(S, c, prev, p, t) {
+    ground(); const shake = c.busy ? Math.sin(t * 30) * 2 : 0;
+    rr(180 + shake, 100, 125, 120, 12, '#fff', 4); tx(S.p.name, 242 + shake, 150, 20, { bold: true, max: 110 });
+    g.save(); g.translate(242 + shake, 187); g.rotate(c.busy || p < 1 ? t * 4 : 0); circ(0, 0, 15, '#fff', 3); for (let i = 0; i < 8; i++) { g.rotate(Math.PI / 4); ln(15, 0, 22, 0); } g.restore();
+    g.lineWidth = 4; ln(200, 220, 195, GY); ln(285, 220, 290, GY);
+    stick(34, GY, { h: 70, pose: 'point', t });
+    const k = c.ins.length; c.ins.forEach((v, i) => { const y = 135 + (i - (k - 1) / 2) * 42, x = lerp(52, 62, ease(p)); rr(x, y - 16, 110, 32, 6); tx(v, x + 55, y, 17, { mono: true, bold: true, max: 102 }); });
+    if (k) arrow(172, 160, 179, 160); tx('in', 100, 62, 15, { bold: true }); tx('out', 400, 62, 15, { bold: true });
+    if (c.res) { arrow(307, 160, 321, 160); const e = ease(p), changed = !prev || prev.res !== c.res, x = changed ? lerp(300, 324, e) : 324; rr(x, 138, 152, 44, 8, '#fff', 4); tx(c.res, x + 76, 160, 19, { mono: true, bold: true, max: 144 }); stick(405, GY, { h: 58, pose: 'cheer', t, dir: -1 }); }
+    else stick(405, GY, { h: 58, face: 'o', t, dir: -1 });
+  },
+  blueprint(S, c, prev, p, t) {
+    ground(); rr(18, 40, 165, 160, 4, '#fff', 2); g.setLineDash([5, 4]); g.strokeRect(25, 47, 151, 146); g.setLineDash([]);
+    tx('class ' + S.p.cls, 100, 70, 17, { bold: true, mono: true, max: 140 }); S.p.fields.forEach((f, i) => tx(f, 100, 108 + i * 28, 16, { mono: true })); tx('blueprint', 100, 220, 14);
+    if (!c.objs.length) tx('No objects yet', 340, 140, 18);
+    c.objs.forEach((o, i) => { const x = 270 + i * 135, fresh = !prev || prev.objs.length <= i, k = fresh ? ease(p) : 1; if (i === 0 || c.objs.length > 1) arrow(188, 120, 222, 120);
+      stick(x, GY, { h: 90 * k + 4, t: t + i, pose: o[1] !== '?' ? 'cheer' : 'stand' }); rr(x - 62, 70, 124, 62, 8); tx(o[0], x, 88, 18, { bold: true, mono: true }); tx(o[1], x, 113, 16, { mono: true, max: 112 }); });
+  },
+  pointer(S, c, prev, p, t) {
+    ground(); g.lineWidth = 3; g.strokeStyle = '#000'; const hx = 300;
+    g.beginPath(); g.moveTo(hx - 12, 130); g.lineTo(hx + 70, 68); g.lineTo(hx + 152, 130); g.stroke(); rr(hx, 130, 140, GY - 130, 2, '#fff', c.hi === 'house' ? 6 : 3);
+    tx('address 0x61a', hx + 70, 150, 15, { mono: true }); rr(hx + 35, 170, 70, 52, 5, '#fff', 3); tx(c.val, hx + 70, 196, 28, { bold: true, mono: true }); tx('variable a', hx + 70, 272, 15, { bold: true });
+    const e = ease(p), moved = c.go && (!prev || !prev.go), sx = c.go ? (moved ? lerp(70, 175, e) : 175) : 70;
+    stick(sx, GY, { h: 80, pose: moved && p < 1 ? 'walk' : c.slip ? 'carry' : 'stand', t });
+    if (c.slip) { rr(sx + 17, 150, 92, 48, 3, '#fff', 2); tx('ptr', sx + 63, 163, 14, { bold: true, mono: true }); tx('0x61a', sx + 63, 184, 16, { mono: true }); if (!c.go) { g.setLineDash([6, 5]); arrow(sx + 112, 174, hx - 6, 150); g.setLineDash([]); } }
+    if (c.go) tx('*ptr', sx, 128, 20, { bold: true, mono: true });
+  },
+  file(S, c, prev, p, t) {
+    ground(); const x = 190; rr(x, 30, 260, 205, 8, '#fff', c.open ? 4 : 2); for (let i = 0; i < 6; i++) circ(x, 55 + i * 32, 6, '#fff', 2);
+    tx(S.p.name, x + 130, 52, 18, { bold: true, mono: true }); g.lineWidth = 1; ln(x + 14, 68, x + 246, 68);
+    if (!c.lines.length) tx('(empty)', x + 130, 120, 15);
+    c.lines.forEach((l, i) => { if (c.mark === i) rr(x + 18, 78 + i * 34, 224, 30, 4, '#fff', 3); const fresh = prev && prev.lines.length <= i; const s = fresh ? l.slice(0, Math.ceil(l.length * p)) : l; tx(s, x + 30, 93 + i * 34, 18, { mono: true, align: 'left', max: 205 }); });
+    const writing = ['w', 'a', 'write', 'export'].includes(c.mode), reading = ['r', 'read', 'import'].includes(c.mode);
+    stick(110, GY, { h: 90, pose: writing ? 'point' : reading ? 'point' : 'stand', t });
+    if (writing) { g.lineWidth = 5; const yy = 150 + Math.sin(t * 9) * 5; ln(148, yy + 12, 172, yy - 8); }
+    if (reading) { circ(160, 145, 14, '#fff', 3); g.lineWidth = 4; ln(150, 156, 138, 168); }
+    rr(20, 24, 140, 34, 17, c.open ? '#000' : '#fff'); tx(c.open ? 'OPEN: ' + c.mode : 'CLOSED', 90, 41, 15, { bold: true, color: c.open ? '#fff' : '#000' });
+  },
+  grid(S, c, prev, p, t) {
+    const cols = c.cols || S.p.cols, rows = c.rows || S.p.rows, n = cols.length, w = Math.min(190, 372 / n), x0 = 96 + (378 - w * n) / 2, h = Math.min(54, 200 / (rows.length + 1)), y0 = 45;
+    cols.forEach((v, i) => { rr(x0 + i * w, y0, w, h, 0, '#000', 1.5); tx(v, x0 + i * w + w / 2, y0 + h / 2, 15, { bold: true, color: '#fff', mono: true, max: w - 8 }); });
+    let target = null;
+    rows.forEach((r, j) => r.forEach((v, i) => { const y = y0 + h * (j + 1), hot = (c.cell && c.cell[0] === j && c.cell[1] === i) || (c.hr && c.hr.includes(j)) || (c.hc && c.hc.includes(i)); rr(x0 + i * w, y, w, h, 0, '#fff', 1.5); if (hot) { rr(x0 + i * w + 3, y + 3, w - 6, h - 6, 3, '#fff', 4); if (!target || c.cell) target = y + h / 2; } tx(v, x0 + i * w + w / 2, y + h / 2, 16, { mono: true, bold: hot, max: w - 12 }); }));
+    ground(262); stick(48, 262, { h: 80, pose: 'point', t }); if (target) { g.setLineDash([4, 5]); g.lineWidth = 2; ln(75, 207, x0 - 6, target); g.setLineDash([]); }
+  },
+  chart(S, c, prev, p, t) {
+    const { kind, labels, values, title } = S.p, x0 = 70, y0 = 240, hMax = 138, max = Math.max(...values), w = 360 / values.length;
+    tx(title, 250, 22, 18, { bold: true }); g.lineWidth = 2; ln(x0, 40, x0, y0, 450, y0);
+    const pt = i => ({ x: x0 + w * i + w / 2, y: y0 - values[i] / max * hMax });
+    for (let i = 0; i < c.n; i++) { const k = i === c.n - 1 ? ease(p) : 1, a = pt(i), hh = (y0 - a.y) * k;
+      if (kind === 'line') { if (i) { const b = pt(i - 1); g.lineWidth = 3; ln(b.x, b.y, lerp(b.x, a.x, k), lerp(b.y, a.y, k)); } if (k > .95) circ(a.x, a.y, 5, '#000'); }
+      else { const bw = kind === 'hist' ? w : w * .6; rr(a.x - bw / 2, y0 - hh, bw, hh, 0, '#fff', 2.5); }
+      if (k > .95) tx(values[i], a.x, a.y - (i === c.n - 1 ? 62 : 13), 16, { bold: true }); }
+    labels.forEach((l, i) => tx(l, pt(i).x, y0 + 18, 15, { max: w - 4 }));
+    if (c.n) { const a = pt(c.n - 1), b = pt(Math.max(0, c.n - 2)), e = ease(p); stick(lerp(b.x, a.x, e), lerp(b.y, a.y, e) - 3, { h: 46, pose: p < 1 ? 'jump' : 'cheer', t }); }
+    stick(30, y0, { h: 62, pose: 'point', t });
+  },
+  heights(S, c, prev, p, t) {
+    ground(); const n = c.vals.length, w = 420 / n, hOf = v => v * 2;
+    c.vals.forEach((v, i) => { const x = 30 + w * i + w / 2, hot = c.hi && c.hi.includes(i); stick(x, GY, { h: hOf(v) * .98, pose: hot ? 'cheer' : 'stand', t: t + i * .7 }); rr(x - 22, 262, 44, 28, 5, hot ? '#000' : '#fff'); tx(v, x, 276, 16, { bold: true, color: hot ? '#fff' : '#000' }); });
+    if (c.level) { const y = GY - hOf(c.level); g.setLineDash([9, 6]); g.lineWidth = 2.5; ln(10, y, lerp(10, 470, ease(p)), y); g.setLineDash([]); }
+    if (c.label) { rr(150, 8, 180, 34, 17, '#000'); tx(c.label, 240, 25, 18, { color: '#fff', bold: true }); }
+  },
+  net(S, c, prev, p, t) {
+    g.lineWidth = 5; g.strokeStyle = '#000'; ln(40, 110, 40, 280); ln(440, 110, 440, 280); g.lineWidth = 2.5; ln(40, 120, 440, 120);
+    const caught = c.block === 'except'; g.lineWidth = 1.2; const sag = x => 232 + Math.sin((x - 40) / 400 * Math.PI) * (caught ? 28 : 12);
+    for (let x = 40; x < 440; x += 20) { ln(x, sag(x), x + 20, sag(x + 20)); ln(x, sag(x) + 14, x + 20, sag(x + 20) + 14); ln(x, sag(x), x + 20, sag(x + 20) + 14); ln(x + 20, sag(x + 20), x, sag(x) + 14); }
+    const e = ease(p);
+    if (c.block === 'try') stick(lerp(60, 210, e), 120, { h: 66, pose: p < 1 ? 'walk' : 'stand', t });
+    if (c.block === 'fall') { stick(225, lerp(120, 225, e), { h: 66, pose: 'fall', face: 'sad', t, rot: -e * 3 }); tx('Error!', 320, 170, 28, { bold: true }); }
+    if (c.block === 'except') { stick(240, sag(240), { h: 66, pose: 'stand', t }); tx('Caught safely', 355, 180, 18, { bold: true }); }
+    if (c.block === 'finally') { stick(lerp(240, 400, e), 120, { h: 66, pose: p < 1 ? 'walk' : 'cheer', t }); }
+    ['try', 'except', 'else', 'finally'].forEach((b, i) => { const on = c.block === b || (b === 'try' && c.block === 'fall'); rr(20 + i * 112, 12, 104, 34, 6, on ? '#000' : '#fff'); tx(b, 72 + i * 112, 29, 17, { mono: true, bold: true, color: on ? '#fff' : '#000' }); });
+    if (c.skip) tx(c.skip, 296, 60, 14);
+  },
+  toolbox(S, c, prev, p, t) {
+    ground(); const tools = S.p.tools, n = tools.length, w = 460 / n;
+    tools.forEach((nm, i) => { const on = c.pick === i, lift = on ? ease(p) * 20 : 0, x = 10 + w * i; rr(x + 5, 80 - lift, w - 10, 56, 8, on ? '#000' : '#fff'); tx(nm, x + w / 2, 108 - lift, 17, { bold: true, color: on ? '#fff' : '#000', max: w - 18 }); });
+    const x = c.pick >= 0 ? 10 + w * c.pick + w / 2 : 50, px = prev && prev.pick >= 0 ? 10 + w * prev.pick + w / 2 : 50, sx = lerp(px, x, ease(p));
+    stick(sx, GY, { h: 60, pose: p < 1 && x !== px ? 'walk' : c.pick >= 0 ? 'cheer' : 'point', dir: x < px ? -1 : 1, t });
+    rr(60, 143, 360, 34, 6, '#fff', 1.5); tx(c.does, 240, 160, 18, { mono: true, bold: true, max: 345 });
+  }
+};
+
+/* ---------- game state ---------- */
+let mode = 'map', L = null, walk = null, sc = null, quiz = null, T = 0, last = 0;
+const keys = { left: false, right: false };
+const UNITS = [['C++ World', 'cpp'], ['R World', 'r'], ['Python World', 'py']];
+const starStr = n => '★'.repeat(n) + '☆'.repeat(3 - n);
+const esc = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function show(panelHTML, controls) { $('panel').innerHTML = panelHTML; $('controls').innerHTML = ''; (controls || []).forEach(b => $('controls').appendChild(b)); }
+function btn(label, fn, cls) { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = label; b.className = cls || ''; b.addEventListener('click', fn); return b; }
+function holdBtn(label, key) { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = label; b.className = 'hold'; const on = e => { e.preventDefault(); keys[key] = true; walk.auto = false; }, off = () => { keys[key] = false; };
+  b.addEventListener('pointerdown', on); ['pointerup', 'pointerleave', 'pointercancel'].forEach(n => b.addEventListener(n, off)); b.addEventListener('contextmenu', e => e.preventDefault()); return b; }
+
+function toMap() {
+  mode = 'map'; L = null; speak(''); keys.left = keys.right = false; $('title').textContent = 'Stick Man Code Quest'; $('game').classList.add('onmap');
+  const total = Object.values(save.stars).reduce((a, b) => a + b, 0);
+  let h = `<p class="lead">Walk with Stick through <b>15 levels</b>. Stop at each sign to watch the idea, then answer 3 questions to open the gate.</p><p class="score">Stars: <b>${total} / 45</b></p>`;
+  UNITS.forEach(([name, lang]) => { h += `<h2>${name}</h2><div class="levels">` + LEVELS.filter(l => l.lang === lang).map(l => `<button type="button" class="lv" data-id="${l.id}"><span class="num">${l.id}</span><span class="nm">${l.name}</span><span class="stars" aria-label="${save.stars[l.id] || 0} of 3 stars">${starStr(save.stars[l.id] || 0)}</span></button>`).join('') + '</div>'; });
+  h += `<h2>Final challenge</h2><div class="levels"><button type="button" class="lv" id="bossbtn"><span class="num">B</span><span class="nm">Boss battle: the Examiner (12 questions)</span><span class="stars">${save.boss ? 'WON' : ''}</span></button></div>`;
+  show(h, []); $('panel').querySelectorAll('[data-id]').forEach(b => b.onclick = () => startLevel(+b.dataset.id)); $('bossbtn').onclick = startBoss; $('panel').scrollTop = 0; window.scrollTo(0, 0);
+}
+
+function startLevel(id) {
+  L = LEVELS[id - 1]; $('game').classList.remove('onmap'); $('title').textContent = `Level ${id}: ${L.name}`;
+  walk = { x: 40, y: 0, vy: 0, i: 0, coins: 0, auto: false, trip: 0, moving: false, dir: 1, items: [], signs: L.stations.map((_, i) => 420 + i * 460) };
+  walk.gate = 420 + L.stations.length * 460;
+  walk.signs.concat(walk.gate).forEach(x => { walk.items.push({ type: 'rock', x: x - 235 }); [-290, -235, -180].forEach((d, k) => walk.items.push({ type: 'coin', x: x + d, y: k === 1 ? 92 : 40 })); });
+  walkUI(); window.scrollTo(0, 0);
+}
+function walkUI() {
+  mode = 'walk'; speak('');
+  const next = walk.i < L.stations.length ? `Next sign: <b>${L.stations[walk.i].t}</b>` : '<b>The quiz gate is ahead!</b>';
+  show(`<div class="dots">${L.stations.map((_, i) => `<i class="${i < walk.i ? 'on' : ''}"></i>`).join('')}<span>Gate</span></div><p class="say">${next}</p><p class="hint">Hold ▶ to walk and tap Jump to get over rocks. On a keyboard, use the arrow keys and Space. In a hurry? Tap “Auto walk”.</p>`,
+    [holdBtn('◀', 'left'), holdBtn('▶', 'right'), btn('Jump', jump, 'hold'), btn('Auto walk', () => { walk.auto = true; }, 'main'), btn('Map', toMap)]);
+}
+function jump() { if (mode === 'walk' && walk.y === 0) { walk.vy = 330; sfx.jump(); } }
+
+function updateWalk(dt) {
+  const w = walk; let d = (keys.right || w.auto ? 1 : 0) - (keys.left ? 1 : 0); if (w.trip > 0) { w.trip -= dt; d = 0; }
+  if (w.auto && w.items.some(o => o.type === 'rock' && !o.hit && o.x - w.x > 20 && o.x - w.x < 48)) jump();
+  w.moving = d !== 0; if (d) w.dir = d;
+  const nx = Math.max(30, w.x + d * (w.auto ? 190 : 150) * dt);
+  w.y += w.vy * dt; w.vy -= 800 * dt; if (w.y <= 0) { w.y = 0; w.vy = 0; }
+  for (const o of w.items) {
+    if (o.type === 'coin' && !o.got && Math.abs(o.x - nx) < 18 && o.y > w.y - 8 && o.y < w.y + 70) { o.got = true; w.coins++; sfx.coin(); }
+    if (o.type === 'rock' && !o.hit && Math.abs(o.x - nx) < 17 && w.y < 22) { o.hit = true; w.trip = .6; sfx.no(); }
+  }
+  w.x = nx;
+  const goal = w.i < L.stations.length ? w.signs[w.i] : w.gate - 50;
+  if (w.x >= goal - 24 && w.y === 0 && w.trip <= 0) { w.x = goal - 24; keys.right = false; w.auto = false; if (w.i < L.stations.length) openStation(w.i); else startQuiz(L.quiz, false); }
+}
+function drawWalk() {
+  const w = walk, cam = Math.max(0, w.x - 140);
+  for (let k = 0; k < 6; k++) { const x = ((k * 170 - cam * .3) % 1020 + 1020) % 1020 - 80; g.lineWidth = 1.5; g.strokeStyle = '#000'; g.beginPath(); g.arc(x, 62 + (k % 3) * 22, 13, Math.PI, 0); g.arc(x + 20, 62 + (k % 3) * 22, 17, Math.PI, 0); g.closePath(); g.stroke(); }
+  g.save(); g.translate(-cam, 0);
+  g.strokeStyle = '#000'; g.lineWidth = 2.5; ln(cam, GY, cam + W, GY); for (let x = Math.floor(cam / 30) * 30; x < cam + W + 30; x += 30) { g.lineWidth = 1.5; ln(x, GY + 12, x + 10, GY + 4); }
+  for (const o of w.items) { if (o.type === 'rock') { g.beginPath(); g.moveTo(o.x - 16, GY); g.lineTo(o.x - 10, GY - 17); g.lineTo(o.x + 2, GY - 23); g.lineTo(o.x + 15, GY - 12); g.lineTo(o.x + 18, GY); g.closePath(); g.fillStyle = '#000'; g.fill(); } else if (!o.got) { circ(o.x, GY - o.y, 9, '#fff', 2); tx(';', o.x, GY - o.y - 1, 14, { bold: true, mono: true }); } }
+  w.signs.forEach((x, i) => { g.lineWidth = 4; ln(x, GY, x, GY - 70); rr(x - 40, GY - 112, 80, 46, 6, i < w.i ? '#000' : '#fff', 3); tx(i < w.i ? '✓' : 'SIGN ' + (i + 1), x, GY - 89, 16, { bold: true, color: i < w.i ? '#fff' : '#000' }); });
+  const gx = w.gate; rr(gx - 22, GY - 140, 66, 140, 4, '#fff', 4); for (let i = 0; i < 5; i++) { g.lineWidth = 3; ln(gx - 12 + i * 12, GY - 130, gx - 12 + i * 12, GY); } tx('QUIZ', gx + 11, GY - 156, 18, { bold: true });
+  stick(w.x, GY - w.y, { h: 66, t: T, dir: w.dir, pose: w.trip > 0 ? 'fall' : w.y > 0 ? 'jump' : w.moving ? 'walk' : 'stand', face: w.trip > 0 ? 'sad' : 'happy', rot: -.6 });
+  g.restore();
+  rr(10, 10, 92, 30, 15); tx('coins ' + w.coins, 56, 25, 15, { bold: true });
+  if (w.i === 0 && w.x < 90 && !w.moving) { rr(115, 48, 220, 36, 10); tx('Hold ▶ to start walking', 225, 66, 16, { bold: true }); }
+}
+
+/* ---------- station (explanation) ---------- */
+function openStation(i) { mode = 'scene'; sc = { i, k: 0, t0: T, S: L.stations[i] }; sfx.ok(); sceneUI(); window.scrollTo(0, 0); }
+function sceneUI() {
+  const S = sc.S, c = S.steps[sc.k], lines = [].concat(c.line);
+  let h = `<div class="head"><span>${esc(S.t)}</span><span>${sc.k + 1} / ${S.steps.length}</span></div><p class="say" aria-live="polite">${esc(c.say)}</p>`;
+  if (S.code) h += '<div class="code" aria-label="Code">' + S.code.split('\n').map((l, n) => `<div class="${lines.includes(n + 1) ? 'hl' : ''}"><em>${n + 1}</em><code>${esc(l) || ' '}</code></div>`).join('') + '</div>';
+  if (S.input) h += `<p class="io">Typed by the user: <code>${esc(S.input.replace('\n', ' , '))}</code></p>`;
+  if (S.output) h += `<div class="out"><b>Output</b><pre>${c.out ? esc(S.output.split('\n').slice(0, c.out).join('\n')) : '…'}</pre></div>`;
+  const lastStep = sc.k === S.steps.length - 1;
+  const back = btn('Back', () => stepTo(sc.k - 1)); back.disabled = sc.k === 0;
+  show(h, [back, btn('Replay', () => { sc.t0 = T; speak(c.say); }), btn(lastStep ? 'Walk on ▶' : 'Next ▶', next, 'main'), btn('Map', toMap)]);
+  speak(c.say);
+  const hl = $('panel').querySelector('.code .hl'); if (hl) { const box = hl.parentNode; box.scrollTop = Math.max(0, hl.offsetTop - box.offsetTop - 30); }
+}
+function stepTo(k) { sc.k = k; sc.t0 = T; sfx.step(); sceneUI(); }
+function next() { if (sc.k < sc.S.steps.length - 1) stepTo(sc.k + 1); else { walk.i = sc.i + 1; walkUI(); } }
+function drawScene() { const S = sc.S, c = S.steps[sc.k], prev = sc.k ? S.steps[sc.k - 1] : null, p = Math.min(1, (T - sc.t0) / (S.scene === 'loop' ? 1.3 : .8)); SCENES[S.scene](S, c, prev, p, T); }
+
+/* ---------- quiz gate and boss ---------- */
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function startQuiz(list, boss) { mode = boss ? 'boss' : 'quiz'; quiz = { list: boss ? shuffle(list.slice()) : list, n: 0, right: 0, wrong: 0, hearts: 5, boss, anim: null, t0: T }; ask(); window.scrollTo(0, 0); }
+function startBoss() { L = null; $('game').classList.remove('onmap'); $('title').textContent = 'Boss battle: the Examiner'; startQuiz(BOSS, true); }
+function ask() {
+  const Q = quiz.list[quiz.n]; quiz.anim = null;
+  const opts = shuffle(Q.a.map((a, i) => ({ a, ok: i === 0 })));
+  show(`<div class="head"><span>${quiz.boss ? 'Hit the Examiner!' : 'Quiz gate'}</span><span>Question ${quiz.n + 1} / ${quiz.list.length}</span></div><p class="say">${esc(Q.q)}</p><div class="opts"></div><p class="why" aria-live="polite"></p>`, [btn('Map', toMap)]);
+  opts.forEach(o => $('panel').querySelector('.opts').appendChild(btn(esc(o.a), () => answer(o, Q), o.ok ? 'opt good' : 'opt'))); speak(Q.q);
+}
+function answer(o, Q) {
+  if (quiz.anim) return; quiz.anim = o.ok ? 'ok' : 'no'; quiz.t0 = T;
+  if (o.ok) { quiz.right++; sfx.ok(); } else { quiz.wrong++; quiz.hearts--; sfx.no(); }
+  $('panel').querySelectorAll('.opt').forEach(b => { b.disabled = true; if (b.classList.contains('good')) b.classList.add('reveal'); else if (b.textContent === o.a) b.classList.add('chosen'); });
+  const msg = (o.ok ? 'Correct! ' : 'Not this one. ') + Q.why; $('panel').querySelector('.why').textContent = msg; speak(msg);
+  const dead = quiz.boss && quiz.hearts <= 0, end = dead || quiz.n === quiz.list.length - 1;
+  $('controls').prepend(btn(end ? 'Finish ▶' : 'Next question ▶', () => { if (end) finish(dead); else { quiz.n++; ask(); } }, 'main'));
+}
+function finish(dead) {
+  speak('');
+  if (quiz.boss) {
+    const won = !dead; if (won) { save.boss = true; persist(); }
+    mode = 'end'; sc = { won }; show(`<p class="say">${won ? 'You beat the Examiner!' : 'The Examiner wins this round.'}</p><p>You answered <b>${quiz.right}</b> of ${quiz.right + quiz.wrong} correctly.${won ? ' You are ready to revise with confidence.' : ' Replay the levels you found hard, then try again.'}</p>`, [btn('Try again', startBoss, 'main'), btn('Map', toMap)]); return;
+  }
+  const stars = Math.max(1, 3 - quiz.wrong); save.stars[L.id] = Math.max(save.stars[L.id] || 0, stars); persist();
+  mode = 'end'; sc = { won: true, stars }; const nx = L.id < 15 ? L.id + 1 : 0;
+  show(`<p class="say">Level ${L.id} complete! <span class="stars">${starStr(stars)}</span></p><p>Quiz: <b>${quiz.right} / ${quiz.list.length}</b>. Coins: <b>${walk.coins}</b>.</p><h3>Remember</h3><ul>${L.quiz.map(x => `<li>${esc(x.why)}</li>`).join('')}</ul>`,
+    [btn(nx ? 'Next level ▶' : 'Boss battle ▶', () => nx ? startLevel(nx) : startBoss(), 'main'), btn('Replay level', () => startLevel(L.id)), btn('Map', toMap)]);
+}
+function drawQuiz() {
+  const p = Math.min(1, (T - quiz.t0) / .8), a = quiz.anim; ground();
+  if (quiz.boss) {
+    const hp = 1 - quiz.right / quiz.list.length;
+    stick(380, GY, { h: 150, crown: true, dir: -1, t: T, face: a === 'ok' ? 'sad' : 'happy', pose: a === 'no' ? 'cheer' : a === 'ok' && p < 1 ? 'fall' : 'stand', rot: .25 });
+    stick(80, GY, { h: 78, t: T, pose: a === 'ok' ? 'point' : a === 'no' ? 'fall' : 'stand', face: a === 'no' ? 'sad' : 'happy', rot: -.9 });
+    if (a === 'ok' && p < .8) circ(lerp(105, 360, p / .8), 170 - Math.sin(p / .8 * Math.PI) * 60, 11, '#000');
+    if (a === 'no' && p < .8) { const x = lerp(340, 100, p / .8); rr(x - 18, 170, 36, 28, 4, '#000'); tx('F', x, 184, 18, { color: '#fff', bold: true }); }
+    tx('You: ' + '♥'.repeat(quiz.hearts) + '♡'.repeat(5 - quiz.hearts), 14, 24, 18, { align: 'left', bold: true });
+    tx('Examiner', 385, 18, 15, { bold: true }); rr(310, 30, 150, 16, 4); if (hp > 0) rr(310, 30, 150 * hp, 16, 4, '#000');
+  } else {
+    const open = quiz.right + quiz.wrong, gx = 320;
+    rr(gx - 10, 60, 130, 190, 6, '#fff', 4); for (let i = 0; i < 7; i++) { g.lineWidth = 4; ln(gx + 5 + i * 17, 70, gx + 5 + i * 17, GY); }
+    for (let i = 0; i < 3; i++) { const x = gx + 15 + i * 38, done = i < open; rr(x - 14, 145, 28, 24, 4, done ? '#fff' : '#000'); g.lineWidth = 4; g.beginPath(); g.arc(x + (done ? 8 : 0), 145 - (done ? 5 : 0), 9, Math.PI, 0); g.stroke(); }
+    stick(a === 'ok' ? lerp(120, 190, ease(p)) : 120, GY, { h: 90, t: T, pose: a === 'ok' ? 'cheer' : a === 'no' ? 'fall' : 'stand', face: a === 'no' ? 'sad' : a ? 'happy' : 'o', rot: -.8 });
+    if (!a) tx('?', 125, 125 + Math.sin(T * 4) * 4, 34, { bold: true });
+  }
+}
+function drawEnd() {
+  ground(); const won = sc.won;
+  if (won) { for (let i = 0; i < 28; i++) { const x = (i * 67) % W, y = (T * (40 + i % 5 * 15) + i * 43) % GY; g.fillStyle = '#000'; g.fillRect(x, y, 5, 5); } }
+  stick(240, GY, { h: 120, t: T, pose: won ? 'cheer' : 'fall', face: won ? 'happy' : 'sad', rot: -1.2 }); stick(110, GY, { h: 66, t: T + 1, pose: won ? 'cheer' : 'stand' }); stick(370, GY, { h: 66, t: T + 2, pose: won ? 'cheer' : 'stand', dir: -1 });
+  tx(won ? (sc.stars ? starStr(sc.stars) : 'VICTORY') : 'TRY AGAIN', 240, 60, 40, { bold: true });
+}
+function drawMap() {
+  ground(); const x = (T * 70) % (W + 80) - 40; stick(x, GY, { h: 100, pose: 'walk', t: T });
+  tx('STICK MAN', 240, 55, 36, { bold: true }); tx('CODE QUEST', 240, 96, 36, { bold: true }); tx('C++  •  R  •  Python', 240, 130, 18);
+}
+
+function frame(ms) {
+  const dt = Math.min(.05, (ms - last) / 1000 || 0); last = ms; T += dt;
+  if (mode === 'walk') updateWalk(dt);
+  g.clearRect(0, 0, W, H); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.setLineDash([]);
+  ({ map: drawMap, walk: drawWalk, scene: drawScene, quiz: drawQuiz, boss: drawQuiz, end: drawEnd })[mode]();
+  requestAnimationFrame(frame);
+}
+function resize() { const r = cv.getBoundingClientRect(), k = Math.min(3, (window.devicePixelRatio || 1) * (r.width / W || 1)); cv.width = Math.round(W * k); cv.height = Math.round(H * k); g.setTransform(k, 0, 0, k, 0, 0); }
+new ResizeObserver(resize).observe(cv);
+
+addEventListener('keydown', e => {
+  if (mode === 'walk') { if (e.key === 'ArrowRight') { keys.right = true; walk.auto = false; e.preventDefault(); } if (e.key === 'ArrowLeft') { keys.left = true; walk.auto = false; e.preventDefault(); } if (e.key === ' ' || e.key === 'ArrowUp') { jump(); e.preventDefault(); } }
+  else if (mode === 'scene') { if (e.key === 'ArrowRight') { next(); e.preventDefault(); } if (e.key === 'ArrowLeft' && sc.k) { stepTo(sc.k - 1); e.preventDefault(); } }
+});
+addEventListener('keyup', e => { if (e.key === 'ArrowRight') keys.right = false; if (e.key === 'ArrowLeft') keys.left = false; });
+addEventListener('blur', () => { keys.left = keys.right = false; });
+function toggles() { $('snd').textContent = save.sound ? 'Sound: on' : 'Sound: off'; $('vce').textContent = save.voice ? 'Voice: on' : 'Voice: off'; $('snd').setAttribute('aria-pressed', save.sound); $('vce').setAttribute('aria-pressed', save.voice); }
+$('snd').onclick = () => { save.sound = !save.sound; persist(); toggles(); };
+$('vce').onclick = () => { save.voice = !save.voice; persist(); toggles(); if (!('speechSynthesis' in window)) $('vce').textContent = 'No voice here'; else if (mode === 'scene') speak(sc.S.steps[sc.k].say); else speak(save.voice ? 'Voice is on' : ''); };
+toggles(); toMap(); requestAnimationFrame(frame);
+
+</script>
+</body>
+</html>
