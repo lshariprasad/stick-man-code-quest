@@ -21,3 +21,14 @@ Progress is saved only in the browser you play on.
 ## Run it
 
 The whole game is one file, `index.html`. Open it in a web browser, or host it with GitHub Pages.
+
+## Quality checks
+
+The repository includes a dependency-free static HTML audit. It checks the document language, title and viewport, duplicate IDs, accessible names for the visible controls and canvas, image alternative-text attributes, and local script/style assets. These checks are useful safeguards, not a complete WCAG conformance audit or a replacement for testing the game with a keyboard and assistive technology.
+
+Run the same checks used by GitHub Actions:
+
+```bash
+python -m unittest discover -s tests -p "test_site_quality.py" -v
+python scripts/check_site.py
+```
